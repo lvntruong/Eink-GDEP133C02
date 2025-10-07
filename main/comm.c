@@ -123,7 +123,7 @@ esp_err_t spiTransmitData(unsigned char *dataBuffer, unsigned long dataLength)
 		// The trans_ext.base.length unit is bit, so the SPI_MAX_BUFFER_SIZE must be multiplied by 8.
 		trans_ext.base.tx_buffer =  dataBuffer;
 		trans_ext.base.flags   = SPI_TRANS_VARIABLE_CMD;
-		status = spi_device_transmit(spi, &trans_ext);
+    	status = spi_device_transmit(spi, &trans_ext.base);
 		dataLength -= SPI_MAX_BUFFER_SIZE;
 		dataBuffer += SPI_MAX_BUFFER_SIZE;
 	}
@@ -136,7 +136,7 @@ esp_err_t spiTransmitData(unsigned char *dataBuffer, unsigned long dataLength)
 		// The trans_ext.base.length unit is bit, so the dataLength must be multiplied by 8.
 		trans_ext.base.tx_buffer =  dataBuffer;
 		trans_ext.base.flags   = SPI_TRANS_VARIABLE_CMD;
-		status = spi_device_transmit(spi, &trans_ext);
+    	status = spi_device_transmit(spi, &trans_ext.base);
 	}
 
 	return status;
@@ -159,7 +159,7 @@ esp_err_t spiReceiveData(unsigned char *dataBuffer, unsigned long dataLength)
 		trans_ext.base.rx_buffer =  dataBuffer;
 		trans_ext.base.rxlength = dataLength * 8;
 		trans_ext.base.flags   = SPI_TRANS_VARIABLE_CMD;
-		status = spi_device_transmit(spi, &trans_ext);
+    	status = spi_device_transmit(spi, &trans_ext.base);
 		dataLength -= SPI_MAX_BUFFER_SIZE;
 		dataBuffer += SPI_MAX_BUFFER_SIZE;
 	}
@@ -174,7 +174,7 @@ esp_err_t spiReceiveData(unsigned char *dataBuffer, unsigned long dataLength)
 		trans_ext.base.rx_buffer =  dataBuffer;
 		trans_ext.base.rxlength = dataLength * 8;
 		trans_ext.base.flags   = SPI_TRANS_VARIABLE_CMD;
-		status = spi_device_transmit(spi, &trans_ext);
+            status = spi_device_transmit(spi, &trans_ext.base);
 	}
 
 	return status;
@@ -210,7 +210,7 @@ esp_err_t spiTransmitLargeData(unsigned char commandBuf, unsigned char *dataBuff
 			// The trans_ext.base.length unit is bit, so the dataLength must be multiplied by 8.
 			trans_ext.base.tx_buffer =  dataBuffer;
 			trans_ext.base.flags   = SPI_TRANS_VARIABLE_CMD;
-			status = spi_device_transmit(spi, &trans_ext);
+            status = spi_device_transmit(spi, &trans_ext.base);
 		}
 
 		dataLength -= SPI_MAX_BUFFER_SIZE;
@@ -239,7 +239,7 @@ esp_err_t spiTransmitLargeData(unsigned char commandBuf, unsigned char *dataBuff
 			// The trans_ext.base.length unit is bit, so the dataLength must be multiplied by 8.
 			trans_ext.base.tx_buffer =  dataBuffer;
 			trans_ext.base.flags   = SPI_TRANS_VARIABLE_CMD;
-			status = spi_device_transmit(spi, &trans_ext);
+			status = spi_device_transmit(spi, &trans_ext.base);
 
 		}
 	}

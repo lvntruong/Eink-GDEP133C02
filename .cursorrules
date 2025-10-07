@@ -1,0 +1,18 @@
+# Project Rules for GDEP133C02
+# ESP-IDF Project Configuration
+
+## Code Standards
+- Write all code in English
+- Follow ESP-IDF coding conventions
+- Use proper error handling
+- Document functions and complex logic
+
+## Build Configuration
+- Use CMake for build system
+- Follow ESP-IDF component structure
+- Maintain proper sdkconfig settings
+
+## WiFi Configuration
+- Enable WiFi functionality in sdkconfig
+- Use proper WiFi event handling
+- Implement secure connection practices
