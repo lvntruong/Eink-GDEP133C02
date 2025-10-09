@@ -67,25 +67,36 @@ void app_main(void)
         wifi_prov_status_t status = wifi_provisioning_get_status();
         switch (status) {
             case WIFI_PROV_AP_MODE:
-                ESP_LOGI("MAIN", "WiFi: AP Mode - Connect to 'ESP32_Config' and visit http://192.168.4.1");
+                ESP_LOGI("MAIN", "🔧 WiFi: AP Mode - Connect to 'ESP32_Config' and visit http://192.168.4.1");
                 break;
-            case WIFI_PROV_STA_MODE:
-                ESP_LOGI("MAIN", "WiFi: Connected to STA");
+            case WIFI_PROV_STA_MODE: {
+                char ip_address[16] = {0};
+                char ssid[32] = {0};
+                if (wifi_provisioning_get_ip_address(ip_address)) {
+                    if (wifi_provisioning_get_current_ssid(ssid)) {
+                        ESP_LOGI("MAIN", "✅ WiFi: Connected to '%s' with IP: %s", ssid, ip_address);
+                    } else {
+                        ESP_LOGI("MAIN", "✅ WiFi: Connected with IP: %s", ip_address);
+                    }
+                } else {
+                    ESP_LOGI("MAIN", "✅ WiFi: Connected to STA");
+                }
                 break;
+            }
             case WIFI_PROV_CONNECTING:
-                ESP_LOGI("MAIN", "WiFi: Connecting to STA...");
+                ESP_LOGI("MAIN", "🔄 WiFi: Connecting to STA...");
                 break;
             case WIFI_PROV_FAILED:
-                ESP_LOGE("MAIN", "WiFi: Connection failed - AP mode will restart");
+                ESP_LOGE("MAIN", "❌ WiFi: Connection failed - AP mode will restart");
                 break;
         }
         
         // Check for reset button press
         if (wifi_provisioning_check_reset_button()) {
-            ESP_LOGI("MAIN", "WiFi credentials cleared, restarting system...");
+            ESP_LOGI("MAIN", "🔄 WiFi credentials cleared, restarting system...");
             esp_restart();
         }
         
-        vTaskDelay(pdMS_TO_TICKS(1000)); // Check every 1 second
+        vTaskDelay(pdMS_TO_TICKS(5000)); // Check every 5 seconds
     }
 } 

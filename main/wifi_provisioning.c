@@ -46,7 +46,11 @@ static void wifi_event_handler(void* arg, esp_event_base_t event_base,
         xEventGroupSetBits(s_wifi_event_group, WIFI_FAIL_BIT);
     } else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t* event = (ip_event_got_ip_t*) event_data;
-        ESP_LOGI(TAG, "Got IP:" IPSTR, IP2STR(&event->ip_info.ip));
+        ESP_LOGI(TAG, "🎉 WiFi Connected Successfully!");
+        ESP_LOGI(TAG, "📡 IP Address: " IPSTR, IP2STR(&event->ip_info.ip));
+        ESP_LOGI(TAG, "🌐 Gateway: " IPSTR, IP2STR(&event->ip_info.gw));
+        ESP_LOGI(TAG, "🔧 Netmask: " IPSTR, IP2STR(&event->ip_info.netmask));
+        ESP_LOGI(TAG, "✅ WiFi connection established and ready!");
         xEventGroupSetBits(s_wifi_event_group, WIFI_CONNECTED_BIT);
         current_status = WIFI_PROV_STA_MODE;
     }
@@ -90,6 +94,9 @@ static esp_err_t config_get_handler(httpd_req_t *req)
         "<p>2. Enter your WiFi password (if required)</p>"
         "<p>3. Click 'Connect to WiFi'</p>"
         "<p>4. The device will attempt to connect and restart</p>"
+        "</div>"
+        "<div style='text-align: center; margin-top: 20px;'>"
+        "<a href='/status' style='background: #28a745;'>Check WiFi Status</a>"
         "</div>"
         "</body>"
         "</html>";
@@ -245,6 +252,129 @@ static esp_err_t config_post_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
+// HTTP GET handler for status page
+static esp_err_t status_get_handler(httpd_req_t *req)
+{
+    wifi_prov_status_t status = wifi_provisioning_get_status();
+    char ip_address[16] = {0};
+    char ssid[32] = {0};
+    bool has_ip = wifi_provisioning_get_ip_address(ip_address);
+    bool has_ssid = wifi_provisioning_get_current_ssid(ssid);
+    
+    const char* status_text = "";
+    const char* status_color = "";
+    const char* status_icon = "";
+    
+    switch (status) {
+        case WIFI_PROV_AP_MODE:
+            status_text = "AP Mode - Waiting for configuration";
+            status_color = "#ff9800";
+            status_icon = "🔧";
+            break;
+        case WIFI_PROV_STA_MODE:
+            status_text = "Connected to WiFi";
+            status_color = "#4caf50";
+            status_icon = "✅";
+            break;
+        case WIFI_PROV_CONNECTING:
+            status_text = "Connecting to WiFi...";
+            status_color = "#2196f3";
+            status_icon = "🔄";
+            break;
+        case WIFI_PROV_FAILED:
+            status_text = "Connection failed";
+            status_color = "#f44336";
+            status_icon = "❌";
+            break;
+    }
+    
+    char html_page[2048];
+    char ip_section[256] = "";
+    char ssid_section[256] = "";
+    char mode_text[64] = "";
+    
+    // Build IP section
+    if (has_ip) {
+        snprintf(ip_section, sizeof(ip_section), 
+            "<div class='status-info'><span class='status-label'>IP Address:</span> <span class='status-value'>%s</span></div>", 
+            ip_address);
+    }
+    
+    // Build SSID section
+    if (has_ssid) {
+        snprintf(ssid_section, sizeof(ssid_section), 
+            "<div class='status-info'><span class='status-label'>WiFi Network:</span> <span class='status-value'>%s</span></div>", 
+            ssid);
+    }
+    
+    // Build mode text
+    switch (status) {
+        case WIFI_PROV_STA_MODE:
+            strcpy(mode_text, "STA (Station)");
+            break;
+        case WIFI_PROV_AP_MODE:
+            strcpy(mode_text, "AP (Access Point)");
+            break;
+        case WIFI_PROV_CONNECTING:
+            strcpy(mode_text, "STA (Connecting)");
+            break;
+        case WIFI_PROV_FAILED:
+            strcpy(mode_text, "STA (Failed)");
+            break;
+    }
+    
+    snprintf(html_page, sizeof(html_page),
+        "<!DOCTYPE html>"
+        "<html>"
+        "<head>"
+        "<meta charset='UTF-8'>"
+        "<meta name='viewport' content='width=device-width, initial-scale=1.0'>"
+        "<title>ESP32 WiFi Status</title>"
+        "<style>"
+        "body { font-family: Arial, sans-serif; max-width: 500px; margin: 50px auto; padding: 20px; }"
+        "h1 { color: #333; text-align: center; }"
+        ".status-card { background: #f9f9f9; padding: 20px; border-radius: 8px; margin: 20px 0; }"
+        ".status-header { font-size: 18px; font-weight: bold; margin-bottom: 10px; }"
+        ".status-info { margin: 10px 0; }"
+        ".status-label { font-weight: bold; color: #666; }"
+        ".status-value { color: #333; }"
+        "a { display: inline-block; background: #007bff; color: white; padding: 10px 20px; text-decoration: none; border-radius: 4px; margin: 10px 5px; }"
+        "a:hover { background: #0056b3; }"
+        ".refresh { background: #28a745; }"
+        ".refresh:hover { background: #1e7e34; }"
+        "</style>"
+        "<script>"
+        "function refreshPage() { location.reload(); }"
+        "setTimeout(refreshPage, 5000);"
+        "</script>"
+        "</head>"
+        "<body>"
+        "<h1>%s ESP32 WiFi Status</h1>"
+        "<div class='status-card'>"
+        "<div class='status-header' style='color: %s;'>%s %s</div>"
+        "%s"
+        "%s"
+        "<div class='status-info'><span class='status-label'>Mode:</span> <span class='status-value'>%s</span></div>"
+        "</div>"
+        "<div style='text-align: center;'>"
+        "<a href='/'>Configure WiFi</a>"
+        "<a href='/status' class='refresh'>Refresh Status</a>"
+        "</div>"
+        "</body>"
+        "</html>",
+        status_icon,
+        status_color,
+        status_icon,
+        status_text,
+        ip_section,
+        ssid_section,
+        mode_text
+    );
+    
+    httpd_resp_set_type(req, "text/html");
+    return httpd_resp_send(req, html_page, HTTPD_RESP_USE_STRLEN);
+}
+
 // Start HTTP server for WiFi configuration
 static esp_err_t start_webserver(void)
 {
@@ -283,6 +413,19 @@ static esp_err_t start_webserver(void)
         };
         if (httpd_register_uri_handler(server, &config_post) != ESP_OK) {
             ESP_LOGE(TAG, "Failed to register POST handler");
+            httpd_stop(server);
+            server = NULL;
+            return ESP_FAIL;
+        }
+        
+        httpd_uri_t status_get = {
+            .uri       = "/status",
+            .method    = HTTP_GET,
+            .handler   = status_get_handler,
+            .user_ctx  = NULL
+        };
+        if (httpd_register_uri_handler(server, &status_get) != ESP_OK) {
+            ESP_LOGE(TAG, "Failed to register STATUS handler");
             httpd_stop(server);
             server = NULL;
             return ESP_FAIL;
@@ -621,4 +764,40 @@ esp_err_t wifi_provisioning_init(void)
     
     // Start AP mode for provisioning
     return wifi_provisioning_start_ap();
+}
+
+bool wifi_provisioning_get_ip_address(char* ip_buffer)
+{
+    if (current_status != WIFI_PROV_STA_MODE) {
+        return false;
+    }
+    
+    esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    if (netif == NULL) {
+        return false;
+    }
+    
+    esp_netif_ip_info_t ip_info;
+    if (esp_netif_get_ip_info(netif, &ip_info) != ESP_OK) {
+        return false;
+    }
+    
+    snprintf(ip_buffer, 16, IPSTR, IP2STR(&ip_info.ip));
+    return true;
+}
+
+bool wifi_provisioning_get_current_ssid(char* ssid_buffer)
+{
+    if (current_status != WIFI_PROV_STA_MODE) {
+        return false;
+    }
+    
+    wifi_ap_record_t ap_info;
+    if (esp_wifi_sta_get_ap_info(&ap_info) != ESP_OK) {
+        return false;
+    }
+    
+    strncpy(ssid_buffer, (char*)ap_info.ssid, 32);
+    ssid_buffer[31] = '\0';
+    return true;
 }

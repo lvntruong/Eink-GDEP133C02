@@ -92,6 +92,22 @@ wifi_prov_status_t wifi_provisioning_get_status(void);
  */
 bool wifi_provisioning_check_reset_button(void);
 
+/**
+ * @brief Get current IP address as string
+ * 
+ * @param ip_buffer Buffer to store IP address string (must be at least 16 bytes)
+ * @return true if IP is available, false otherwise
+ */
+bool wifi_provisioning_get_ip_address(char* ip_buffer);
+
+/**
+ * @brief Get current WiFi SSID
+ * 
+ * @param ssid_buffer Buffer to store SSID string (must be at least 32 bytes)
+ * @return true if SSID is available, false otherwise
+ */
+bool wifi_provisioning_get_current_ssid(char* ssid_buffer);
+
 #ifdef __cplusplus
 }
 #endif

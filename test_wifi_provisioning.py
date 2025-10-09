@@ -69,6 +69,26 @@ def test_wifi_config(ssid, password):
         print(f"✗ Request failed: {e}")
         return False
 
+def test_status_page():
+    """Test the status page"""
+    print("Testing status page...")
+    try:
+        response = requests.get("http://192.168.4.1/status", timeout=5)
+        if response.status_code == 200:
+            content = response.text
+            if "ESP32 WiFi Status" in content and "status-card" in content:
+                print("✓ Status page loaded correctly")
+                return True
+            else:
+                print("✗ Status page missing required elements")
+                return False
+        else:
+            print(f"✗ HTTP error: {response.status_code}")
+            return False
+    except requests.exceptions.RequestException as e:
+        print(f"✗ Request failed: {e}")
+        return False
+
 def main():
     print("ESP32 WiFi Provisioning Test Script")
     print("=" * 40)
@@ -87,7 +107,12 @@ def main():
         print("\n❌ Configuration form test failed!")
         return 1
     
-    # Test 3: WiFi Configuration (optional)
+    # Test 3: Status Page
+    if not test_status_page():
+        print("\n❌ Status page test failed!")
+        return 1
+    
+    # Test 4: WiFi Configuration (optional)
     if len(sys.argv) >= 3:
         ssid = sys.argv[1]
         password = sys.argv[2]
@@ -95,6 +120,7 @@ def main():
         if test_wifi_config(ssid, password):
             print("✓ WiFi configuration test passed!")
             print("The ESP32 should now attempt to connect to your WiFi network.")
+            print("Check the status page at http://192.168.4.1/status to see connection progress.")
         else:
             print("❌ WiFi configuration test failed!")
             return 1
