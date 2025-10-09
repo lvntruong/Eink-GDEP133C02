@@ -19,30 +19,17 @@
 #include "pindefine.h"
 #include "status.h"
 #include "image.h"
-#include "wifi_manager.h"
+#include "wifi_provisioning.h"
 void app_main(void)
 {
-    ESP_LOGI("MAIN", "Starting GDEP133C02 E-paper display with WiFi");
+    ESP_LOGI("MAIN", "Starting GDEP133C02 E-paper display with WiFi Provisioning");
 
-    //=============   WiFi Initialization ========================
-    ESP_LOGI("MAIN", "Initializing WiFi...");
-    if (wifi_init() == ESP_OK) {
-        ESP_LOGI("MAIN", "WiFi initialized successfully");
-        
-        // Set your WiFi credentials here
-        wifi_set_credentials("YOUR_WIFI_SSID", "YOUR_WIFI_PASSWORD");
-        
-        // Connect to WiFi
-        if (wifi_connect() == ESP_OK) {
-            ESP_LOGI("MAIN", "WiFi connected successfully");
-            
-            // Scan for available networks
-            wifi_scan_networks();
-        } else {
-            ESP_LOGE("MAIN", "Failed to connect to WiFi");
-        }
+    //=============   WiFi Provisioning Initialization ========================
+    ESP_LOGI("MAIN", "Initializing WiFi provisioning system...");
+    if (wifi_provisioning_init() == ESP_OK) {
+        ESP_LOGI("MAIN", "WiFi provisioning system initialized successfully");
     } else {
-        ESP_LOGE("MAIN", "Failed to initialize WiFi");
+        ESP_LOGE("MAIN", "Failed to initialize WiFi provisioning system");
     }
     //===============================================================
 
@@ -58,13 +45,13 @@ void app_main(void)
 
 	//epdStatus = checkDriverICStatus();
 
-    initEPD();
-	epdDisplayColorBar();
-	delayms(2000);
+    // initEPD();
+	// epdDisplayColorBar();
+	// delayms(2000);
 
-	initEPD();
-	pic_display_test(gImage);
-	delayms(2000);
+	// initEPD();
+	// pic_display_test(gImage);
+	// delayms(2000);
 
 	initEPD();
 	draw_checkerboard();
@@ -75,24 +62,30 @@ void app_main(void)
 	delayms(2000);
 //====================================================
 
-    // Main loop with WiFi status monitoring
+    // Main loop with WiFi provisioning status monitoring
     while (1) {
-        wifi_status_t status = wifi_get_status();
+        wifi_prov_status_t status = wifi_provisioning_get_status();
         switch (status) {
-            case WIFI_CONNECTED:
-                ESP_LOGI("MAIN", "WiFi: Connected");
+            case WIFI_PROV_AP_MODE:
+                ESP_LOGI("MAIN", "WiFi: AP Mode - Connect to 'ESP32_Config' and visit http://192.168.4.1");
                 break;
-            case WIFI_DISCONNECTED:
-                ESP_LOGI("MAIN", "WiFi: Disconnected");
+            case WIFI_PROV_STA_MODE:
+                ESP_LOGI("MAIN", "WiFi: Connected to STA");
                 break;
-            case WIFI_CONNECTING:
-                ESP_LOGI("MAIN", "WiFi: Connecting...");
+            case WIFI_PROV_CONNECTING:
+                ESP_LOGI("MAIN", "WiFi: Connecting to STA...");
                 break;
-            case WIFI_FAILED:
-                ESP_LOGE("MAIN", "WiFi: Connection failed");
+            case WIFI_PROV_FAILED:
+                ESP_LOGE("MAIN", "WiFi: Connection failed - AP mode will restart");
                 break;
         }
         
-        vTaskDelay(pdMS_TO_TICKS(5000)); // Check every 5 seconds
+        // Check for reset button press
+        if (wifi_provisioning_check_reset_button()) {
+            ESP_LOGI("MAIN", "WiFi credentials cleared, restarting system...");
+            esp_restart();
+        }
+        
+        vTaskDelay(pdMS_TO_TICKS(1000)); // Check every 1 second
     }
 } 
