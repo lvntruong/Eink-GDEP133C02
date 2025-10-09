@@ -18,7 +18,7 @@
 #include "comm.h"
 #include "pindefine.h"
 #include "status.h"
-#include "image.h"
+// #include "image.h"
 #include "wifi_provisioning.h"
 void app_main(void)
 {
