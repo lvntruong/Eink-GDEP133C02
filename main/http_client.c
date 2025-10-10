@@ -160,42 +160,70 @@ esp_err_t http_get_json(const char* url, char* out_json, size_t out_size)
 {
     if (!out_json || out_size == 0) return ESP_ERR_INVALID_ARG;
     out_json[0] = '\0';
+    
+    // Custom event handler to capture JSON data
+    static char* json_buffer = NULL;
+    static size_t json_buffer_size = 0;
+    static size_t json_data_len = 0;
+    
+    json_buffer = out_json;
+    json_buffer_size = out_size;
+    json_data_len = 0;
+    
+    esp_err_t http_event_handler_json(esp_http_client_event_t *evt) {
+        switch (evt->event_id) {
+            case HTTP_EVENT_ON_DATA:
+                if (!esp_http_client_is_chunked_response(evt->client) && json_buffer && json_data_len < json_buffer_size - 1) {
+                    size_t copy_len = evt->data_len;
+                    if (json_data_len + copy_len >= json_buffer_size) {
+                        copy_len = json_buffer_size - json_data_len - 1;
+                    }
+                    memcpy(json_buffer + json_data_len, evt->data, copy_len);
+                    json_data_len += copy_len;
+                }
+                break;
+            case HTTP_EVENT_ON_FINISH:
+                if (json_buffer) {
+                    json_buffer[json_data_len] = '\0';
+                }
+                break;
+            default:
+                break;
+        }
+        return ESP_OK;
+    }
+    
     esp_http_client_config_t config = {
         .url = url,
-        .event_handler = http_event_handler,
+        .event_handler = http_event_handler_json,
         .buffer_size = HTTP_CLIENT_MAX_HTTP_RECV_BUFFER,
         .buffer_size_tx = HTTP_CLIENT_MAX_HTTP_OUTPUT_BUFFER,
         .timeout_ms = 10000,
         .crt_bundle_attach = NULL,
         .cert_pem = NULL,
-        .skip_cert_common_name_check = true,  // chỉ bypass CN, vẫn nên có CA
-        // một số bản có .transport_type = HTTP_TRANSPORT_OVER_SSL
+        .skip_cert_common_name_check = true,
     };
+    
     esp_http_client_handle_t client = esp_http_client_init(&config);
     if (client == NULL) {
         ESP_LOGE(TAG, "Failed to init client");
         return ESP_FAIL;
     }
+    
     esp_err_t err = esp_http_client_perform(client);
     if (err == ESP_OK) {
         int status = esp_http_client_get_status_code(client);
-        int len = esp_http_client_get_content_length(client);
-        if (status == 200 && len >= 0) {
-            int read = esp_http_client_read_response(client, out_json, out_size - 1);
-            if (read < 0) {
-                ESP_LOGE(TAG, "read_response failed");
-                err = ESP_FAIL;
-            } else {
-                out_json[read] = '\0';
-                err = ESP_OK;
-            }
+        if (status == 200 && json_data_len > 0) {
+            ESP_LOGI(TAG, "JSON received: %s", out_json);
+            err = ESP_OK;
         } else {
-            ESP_LOGE(TAG, "HTTP status %d", status);
+            ESP_LOGE(TAG, "HTTP status %d, data_len %d", status, (int)json_data_len);
             err = ESP_FAIL;
         }
     } else {
         ESP_LOGE(TAG, "perform failed: %s", esp_err_to_name(err));
     }
+    
     esp_http_client_cleanup(client);
     return err;
 }
@@ -251,37 +279,68 @@ esp_err_t http_download_binary(const char* url, uint8_t* buffer, size_t max_len,
 {
     if (!buffer || max_len == 0) return ESP_ERR_INVALID_ARG;
     if (out_len) *out_len = 0;
+    
+    // Custom event handler to capture binary data
+    static uint8_t* binary_buffer = NULL;
+    static size_t binary_buffer_size = 0;
+    static size_t binary_data_len = 0;
+    
+    binary_buffer = buffer;
+    binary_buffer_size = max_len;
+    binary_data_len = 0;
+    
+    esp_err_t http_event_handler_binary(esp_http_client_event_t *evt) {
+        switch (evt->event_id) {
+            case HTTP_EVENT_ON_DATA:
+                if (!esp_http_client_is_chunked_response(evt->client) && binary_buffer && binary_data_len < binary_buffer_size) {
+                    size_t copy_len = evt->data_len;
+                    if (binary_data_len + copy_len > binary_buffer_size) {
+                        copy_len = binary_buffer_size - binary_data_len;
+                    }
+                    memcpy(binary_buffer + binary_data_len, evt->data, copy_len);
+                    binary_data_len += copy_len;
+                }
+                break;
+            default:
+                break;
+        }
+        return ESP_OK;
+    }
+    
     esp_http_client_config_t config = {
         .url = url,
-        .event_handler = http_event_handler,
+        .event_handler = http_event_handler_binary,
         .buffer_size = HTTP_CLIENT_MAX_HTTP_RECV_BUFFER,
         .timeout_ms = 20000,
         .crt_bundle_attach = NULL,
         .cert_pem = NULL,
-        .skip_cert_common_name_check = true,  // chỉ bypass CN, vẫn nên có CA
-        // một số bản có .transport_type = HTTP_TRANSPORT_OVER_SSL
+        .skip_cert_common_name_check = true,
     };
+    
     esp_http_client_handle_t client = esp_http_client_init(&config);
     if (!client) return ESP_FAIL;
+    
     esp_err_t err = esp_http_client_perform(client);
     if (err == ESP_OK) {
         int status = esp_http_client_get_status_code(client);
         int content_length = esp_http_client_get_content_length(client);
-        if (status == 200 && content_length >= 0 && content_length <= (int)max_len) {
-            int read = esp_http_client_read_response(client, (char*)buffer, max_len);
-            if (read >= 0) {
-                if (out_len) *out_len = read;
-                err = ESP_OK;
-            } else {
-                err = ESP_FAIL;
-            }
+        ESP_LOGI(TAG, "Binary download - Status: %d, Content-Length: %d, Downloaded: %d", 
+                 status, content_length, (int)binary_data_len);
+        
+        if (status == 200 && binary_data_len > 0) {
+            if (out_len) *out_len = (int)binary_data_len;
+            err = ESP_OK;
         } else if (content_length > (int)max_len) {
             ESP_LOGE(TAG, "Binary too large: %d > %u", content_length, (unsigned)max_len);
             err = ESP_ERR_NO_MEM;
         } else {
+            ESP_LOGE(TAG, "Download failed - Status: %d, Downloaded: %d", status, (int)binary_data_len);
             err = ESP_FAIL;
         }
+    } else {
+        ESP_LOGE(TAG, "HTTP perform failed: %s", esp_err_to_name(err));
     }
+    
     esp_http_client_cleanup(client);
     return err;
 }
