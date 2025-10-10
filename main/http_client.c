@@ -1,6 +1,7 @@
 #include "http_client.h"
 #include "esp_log.h"
 #include "string.h"
+#include "stdlib.h"
 
 static const char *TAG = "HTTP_CLIENT";
 
@@ -150,6 +151,137 @@ esp_err_t http_download_image(const char* url, char* buffer, size_t buffer_size)
         ESP_LOGE(TAG, "HTTP request failed: %s", esp_err_to_name(err));
     }
     
+    esp_http_client_cleanup(client);
+    return err;
+}
+
+// Simple HTTPS GET and copy body into out buffer
+esp_err_t http_get_json(const char* url, char* out_json, size_t out_size)
+{
+    if (!out_json || out_size == 0) return ESP_ERR_INVALID_ARG;
+    out_json[0] = '\0';
+    esp_http_client_config_t config = {
+        .url = url,
+        .event_handler = http_event_handler,
+        .buffer_size = HTTP_CLIENT_MAX_HTTP_RECV_BUFFER,
+        .buffer_size_tx = HTTP_CLIENT_MAX_HTTP_OUTPUT_BUFFER,
+        .timeout_ms = 10000,
+        .crt_bundle_attach = NULL,
+        .cert_pem = NULL,
+        .skip_cert_common_name_check = true,  // chỉ bypass CN, vẫn nên có CA
+        // một số bản có .transport_type = HTTP_TRANSPORT_OVER_SSL
+    };
+    esp_http_client_handle_t client = esp_http_client_init(&config);
+    if (client == NULL) {
+        ESP_LOGE(TAG, "Failed to init client");
+        return ESP_FAIL;
+    }
+    esp_err_t err = esp_http_client_perform(client);
+    if (err == ESP_OK) {
+        int status = esp_http_client_get_status_code(client);
+        int len = esp_http_client_get_content_length(client);
+        if (status == 200 && len >= 0) {
+            int read = esp_http_client_read_response(client, out_json, out_size - 1);
+            if (read < 0) {
+                ESP_LOGE(TAG, "read_response failed");
+                err = ESP_FAIL;
+            } else {
+                out_json[read] = '\0';
+                err = ESP_OK;
+            }
+        } else {
+            ESP_LOGE(TAG, "HTTP status %d", status);
+            err = ESP_FAIL;
+        }
+    } else {
+        ESP_LOGE(TAG, "perform failed: %s", esp_err_to_name(err));
+    }
+    esp_http_client_cleanup(client);
+    return err;
+}
+
+// Very small hand-rolled parser for {"url":"...","version":N}
+static int find_key(const char* json, const char* key)
+{
+    const char* p = strstr(json, key);
+    if (!p) return -1;
+    return (int)(p - json);
+}
+
+esp_err_t http_fetch_version_info(const char* url, version_info_t* out_info)
+{
+    if (!out_info) return ESP_ERR_INVALID_ARG;
+    char buf[1024];
+    esp_err_t err = http_get_json(url, buf, sizeof(buf));
+    if (err != ESP_OK) return err;
+
+    // Parse version
+    int vi = find_key(buf, "\"version\"");
+    int ui = find_key(buf, "\"url\"");
+    if (vi < 0 || ui < 0) return ESP_FAIL;
+
+    // Extract version number
+    int version = 0;
+    const char* pv = buf + vi;
+    pv = strchr(pv, ':');
+    if (!pv) return ESP_FAIL;
+    version = atoi(pv + 1);
+    out_info->version = version;
+
+    // Extract url string
+    const char* pu = buf + ui;
+    pu = strchr(pu, ':');
+    if (!pu) return ESP_FAIL;
+    pu++;
+    while (*pu && (*pu == ' ')) pu++;
+    if (*pu != '\"') return ESP_FAIL;
+    pu++;
+    const char* end = strchr(pu, '\"');
+    if (!end) return ESP_FAIL;
+    size_t n = (size_t)(end - pu);
+    if (n >= sizeof(out_info->url)) n = sizeof(out_info->url) - 1;
+    memcpy(out_info->url, pu, n);
+    out_info->url[n] = '\0';
+
+    ESP_LOGI(TAG, "version.json -> version=%d url=%s", out_info->version, out_info->url);
+    return ESP_OK;
+}
+
+esp_err_t http_download_binary(const char* url, uint8_t* buffer, size_t max_len, int* out_len)
+{
+    if (!buffer || max_len == 0) return ESP_ERR_INVALID_ARG;
+    if (out_len) *out_len = 0;
+    esp_http_client_config_t config = {
+        .url = url,
+        .event_handler = http_event_handler,
+        .buffer_size = HTTP_CLIENT_MAX_HTTP_RECV_BUFFER,
+        .timeout_ms = 20000,
+        .crt_bundle_attach = NULL,
+        .cert_pem = NULL,
+        .skip_cert_common_name_check = true,  // chỉ bypass CN, vẫn nên có CA
+        // một số bản có .transport_type = HTTP_TRANSPORT_OVER_SSL
+    };
+    esp_http_client_handle_t client = esp_http_client_init(&config);
+    if (!client) return ESP_FAIL;
+    esp_err_t err = esp_http_client_perform(client);
+    if (err == ESP_OK) {
+        int status = esp_http_client_get_status_code(client);
+        int content_length = esp_http_client_get_content_length(client);
+        if (status == 200 && content_length >= 0 && content_length <= (int)max_len) {
+            int read = esp_http_client_read_response(client, (char*)buffer, max_len);
+            if (read >= 0) {
+                if (out_len) *out_len = read;
+                err = ESP_OK;
+            } else {
+                err = ESP_FAIL;
+            }
+        } else if (content_length > (int)max_len) {
+            ESP_LOGE(TAG, "Binary too large: %d > %u", content_length, (unsigned)max_len);
+            err = ESP_ERR_NO_MEM;
+        } else {
+            err = ESP_FAIL;
+        }
+    }
     esp_http_client_cleanup(client);
     return err;
 }

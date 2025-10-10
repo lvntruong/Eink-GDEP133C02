@@ -14,4 +14,18 @@ esp_err_t http_post_request(const char* url, const char* data);
 esp_err_t http_download_image(const char* url, char* buffer, size_t buffer_size);
 void http_client_init(void);
 
+typedef struct {
+    char url[256];
+    int version;
+} version_info_t;
+
+// Fetch plain JSON content into out_json (null-terminated)
+esp_err_t http_get_json(const char* url, char* out_json, size_t out_size);
+
+// Parse version.json expected schema: { "url": "...", "version": N }
+esp_err_t http_fetch_version_info(const char* url, version_info_t* out_info);
+
+// Download binary into provided buffer; returns bytes written via out_len
+esp_err_t http_download_binary(const char* url, uint8_t* buffer, size_t max_len, int* out_len);
+
 #endif // __HTTP_CLIENT_H__

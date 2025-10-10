@@ -20,9 +20,18 @@
 #include "status.h"
 // #include "image.h"
 #include "wifi_provisioning.h"
+#include "nvs_flash.h"
+#include "updater.h"
 void app_main(void)
 {
     ESP_LOGI("MAIN", "Starting GDEP133C02 E-paper display with WiFi Provisioning");
+
+    // Init NVS for version storage
+    esp_err_t nvs_ret = nvs_flash_init();
+    if (nvs_ret == ESP_ERR_NVS_NO_FREE_PAGES || nvs_ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_ERROR_CHECK(nvs_flash_erase());
+        ESP_ERROR_CHECK(nvs_flash_init());
+    }
 
     //=============   WiFi Provisioning Initialization ========================
     ESP_LOGI("MAIN", "Initializing WiFi provisioning system...");
@@ -53,9 +62,9 @@ void app_main(void)
 	// pic_display_test(gImage);
 	// delayms(2000);
 
-	initEPD();
-	draw_checkerboard();
-	delayms(2000);
+	// initEPD();
+	// draw_checkerboard();
+	// delayms(2000);
 
 	initEPD();
 	epdDisplayColor(WHITE);
@@ -80,6 +89,13 @@ void app_main(void)
                     }
                 } else {
                     ESP_LOGI("MAIN", "✅ WiFi: Connected to STA");
+                }
+                static bool updater_started = false;
+                if (!updater_started) {
+                    updater_started = true;
+                    // Start updater task to poll version.json every 5s
+                    static const char* kVersionUrl = "https://nhap.24h.dev/eink/version.json";
+                    xTaskCreate(updater_task, "updater", 8192, (void*)kVersionUrl, 5, NULL);
                 }
                 break;
             }
