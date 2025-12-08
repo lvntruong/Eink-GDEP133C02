@@ -94,7 +94,7 @@ void app_main(void)
                 if (!updater_started) {
                     updater_started = true;
                     // Start updater task to poll version.json every 5s
-                    static const char* kVersionUrl = "http://lvntruong.synology.me/version.json";
+                    static const char* kVersionUrl = "http://192.168.1.182/version.json";
                     // Increased stack to handle JSON parsing and HTTP work
                     xTaskCreate(updater_task, "updater", 12288, (void*)kVersionUrl, 5, NULL);
                 }
