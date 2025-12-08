@@ -17,6 +17,9 @@ void http_client_init(void);
 typedef struct {
     char url[256];
     int version;
+    int interval_sec;
+    int image_count;
+    char image_urls[8][256];
 } version_info_t;
 
 // Fetch plain JSON content into out_json (null-terminated)

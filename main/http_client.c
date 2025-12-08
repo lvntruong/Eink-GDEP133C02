@@ -2,6 +2,7 @@
 #include "esp_log.h"
 #include "string.h"
 #include "stdlib.h"
+#include "cJSON.h"
 
 static const char *TAG = "HTTP_CLIENT";
 
@@ -228,50 +229,74 @@ esp_err_t http_get_json(const char* url, char* out_json, size_t out_size)
     return err;
 }
 
-// Very small hand-rolled parser for {"url":"...","version":N}
-static int find_key(const char* json, const char* key)
-{
-    const char* p = strstr(json, key);
-    if (!p) return -1;
-    return (int)(p - json);
-}
-
 esp_err_t http_fetch_version_info(const char* url, version_info_t* out_info)
 {
     if (!out_info) return ESP_ERR_INVALID_ARG;
-    char buf[1024];
+    memset(out_info, 0, sizeof(*out_info));
+    out_info->interval_sec = 30; // default fallback
+
+    static char buf[2048];
     esp_err_t err = http_get_json(url, buf, sizeof(buf));
     if (err != ESP_OK) return err;
 
-    // Parse version
-    int vi = find_key(buf, "\"version\"");
-    int ui = find_key(buf, "\"url\"");
-    if (vi < 0 || ui < 0) return ESP_FAIL;
+    cJSON* root = cJSON_Parse(buf);
+    if (!root) {
+        ESP_LOGE(TAG, "Failed to parse JSON");
+        return ESP_FAIL;
+    }
 
-    // Extract version number
-    int version = 0;
-    const char* pv = buf + vi;
-    pv = strchr(pv, ':');
-    if (!pv) return ESP_FAIL;
-    version = atoi(pv + 1);
-    out_info->version = version;
+    cJSON* settings = cJSON_GetObjectItemCaseSensitive(root, "settings");
+    if (!cJSON_IsObject(settings)) {
+        ESP_LOGE(TAG, "settings missing in JSON");
+        cJSON_Delete(root);
+        return ESP_FAIL;
+    }
 
-    // Extract url string
-    const char* pu = buf + ui;
-    pu = strchr(pu, ':');
-    if (!pu) return ESP_FAIL;
-    pu++;
-    while (*pu && (*pu == ' ')) pu++;
-    if (*pu != '\"') return ESP_FAIL;
-    pu++;
-    const char* end = strchr(pu, '\"');
-    if (!end) return ESP_FAIL;
-    size_t n = (size_t)(end - pu);
-    if (n >= sizeof(out_info->url)) n = sizeof(out_info->url) - 1;
-    memcpy(out_info->url, pu, n);
-    out_info->url[n] = '\0';
+    cJSON* ver_item = cJSON_GetObjectItemCaseSensitive(settings, "current_version");
+    if (!cJSON_IsNumber(ver_item)) {
+        ESP_LOGE(TAG, "current_version missing");
+        cJSON_Delete(root);
+        return ESP_FAIL;
+    }
+    out_info->version = ver_item->valueint;
 
-    ESP_LOGI(TAG, "version.json -> version=%d url=%s", out_info->version, out_info->url);
+    cJSON* interval_item = cJSON_GetObjectItemCaseSensitive(settings, "image_change_interval_sec");
+    if (cJSON_IsNumber(interval_item) && interval_item->valueint > 0) {
+        out_info->interval_sec = interval_item->valueint;
+    }
+
+    cJSON* images = cJSON_GetObjectItemCaseSensitive(root, "images");
+    if (!cJSON_IsArray(images)) {
+        ESP_LOGE(TAG, "images array missing");
+        cJSON_Delete(root);
+        return ESP_FAIL;
+    }
+
+    int count = 0;
+    cJSON* img = NULL;
+    cJSON_ArrayForEach(img, images) {
+        if (!cJSON_IsObject(img)) continue;
+        cJSON* url_item = cJSON_GetObjectItemCaseSensitive(img, "url");
+        if (cJSON_IsString(url_item) && url_item->valuestring) {
+            strncpy(out_info->image_urls[count], url_item->valuestring, sizeof(out_info->image_urls[0]) - 1);
+            out_info->image_urls[count][sizeof(out_info->image_urls[0]) - 1] = '\0';
+            count++;
+            if (count >= (int)(sizeof(out_info->image_urls)/sizeof(out_info->image_urls[0]))) break;
+        }
+    }
+
+    out_info->image_count = count;
+    if (out_info->image_count > 0) {
+        strncpy(out_info->url, out_info->image_urls[0], sizeof(out_info->url) - 1);
+    } else {
+        ESP_LOGE(TAG, "No image URLs found");
+        cJSON_Delete(root);
+        return ESP_FAIL;
+    }
+
+    ESP_LOGI(TAG, "version.json -> version=%d interval=%ds images=%d", 
+             out_info->version, out_info->interval_sec, out_info->image_count);
+    cJSON_Delete(root);
     return ESP_OK;
 }
 
