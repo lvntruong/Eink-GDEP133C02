@@ -18,7 +18,7 @@ static const char* TAG = "UPDATER";
 // Panel datasheet (ESP32-133C02 §7.2): keep at least 180s between refreshes.
 // TEST MODE: set to 0 to follow the server's image_change_interval_sec as-is
 // (fast testing). Set back to 1 for normal use — frequent refreshes wear the panel.
-#define ENFORCE_PANEL_MIN_REFRESH 0
+#define ENFORCE_PANEL_MIN_REFRESH 1   // keep >= 180s between refreshes (datasheet 7.2)
 #define PANEL_MIN_REFRESH_SEC 180
 #define MIN_REFRESH_INTERVAL_SEC (ENFORCE_PANEL_MIN_REFRESH ? PANEL_MIN_REFRESH_SEC : 0)
 // Used when the server sends no (or an invalid) interval.

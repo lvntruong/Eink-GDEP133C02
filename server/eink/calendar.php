@@ -1,0 +1,335 @@
+<?php
+/**
+ * calendar.php — overlays a Vietnamese calendar band (solar + lunar date,
+ * can-chi, giờ hoàng đạo, holidays, weather) onto a pre-dithered photo .bin
+ * and returns a panel-ready 960000-byte .bin for the GDEP133C02 frame.
+ *
+ *   calendar.php?photo=image1.bin            → .bin for the device
+ *   calendar.php?photo=image1.bin&format=png → PNG preview (real panel colors)
+ *   &date=2026-02-17                         → render another day (testing)
+ *
+ * The photo is never re-dithered: the band is drawn with pure panel colors
+ * (no anti-aliasing) and its pixels are written straight into the .bin.
+ */
+
+require __DIR__ . '/config.php';
+require __DIR__ . '/lib/lunar.php';
+require __DIR__ . '/lib/holidays.php';
+require __DIR__ . '/lib/weather.php';
+
+const PANEL_W = 1200;
+const PANEL_H = 1600;
+const BIN_SIZE = PANEL_W * PANEL_H / 2;
+
+// Pure colors used for drawing → 4-bit panel codes (main/GDEP133C02.h)
+const PEN = [
+    'black'  => [0x000000, 0x0],
+    'white'  => [0xFFFFFF, 0x1],
+    'yellow' => [0xFFFF00, 0x2],
+    'red'    => [0xFF0000, 0x3],
+    'blue'   => [0x0000FF, 0x5],
+    'green'  => [0x00FF00, 0x6],
+];
+// Approximate real ink colors, only for the PNG preview (same as eink.html)
+const PREVIEW_RGB = [0x0 => 0x191E21, 0x1 => 0xE8E8E8, 0x2 => 0xEFDE44,
+                     0x3 => 0xB21318, 0x5 => 0x2157BA, 0x6 => 0x125F20];
+
+const WEEKDAYS = ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
+
+const FONT_REG = __DIR__ . '/fonts/BeVietnamPro-Regular.ttf';
+const FONT_BOLD = __DIR__ . '/fonts/BeVietnamPro-Bold.ttf';
+const FONT_XBOLD = __DIR__ . '/fonts/BeVietnamPro-ExtraBold.ttf';
+
+/* ---------------- Input ---------------- */
+
+function load_photo_bin(?string $name): string
+{
+    if ($name !== null && $name !== '') {
+        $path = PHOTO_DIR . '/' . basename($name);   // basename: no path traversal
+        if (substr($path, -4) === '.bin' && is_file($path) && filesize($path) === BIN_SIZE) {
+            return file_get_contents($path);
+        }
+    }
+    return str_repeat("\x11", BIN_SIZE); // all white
+}
+
+function resolve_date(): int
+{
+    $q = $_GET['date'] ?? '';
+    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $q)) {
+        $ts = strtotime($q . ' ' . date('H:i'));
+        if ($ts !== false) return $ts;
+    }
+    return time();
+}
+
+function cache_file(string $name): string
+{
+    $dir = CACHE_DIR;
+    if (!is_dir($dir)) @mkdir($dir, 0775, true);
+    if (!is_dir($dir) || !is_writable($dir)) $dir = sys_get_temp_dir();
+    return $dir . '/' . $name;
+}
+
+/* ---------------- Drawing helpers ---------------- */
+
+function pen($im, string $name): int
+{
+    return imagecolorallocate($im, PEN[$name][0] >> 16, (PEN[$name][0] >> 8) & 0xFF, PEN[$name][0] & 0xFF);
+}
+
+function text_width(float $size, string $font, string $text): int
+{
+    $b = imagettfbbox($size, 0, $font, $text);
+    return $b[2] - $b[0];
+}
+
+/** Largest size <= $size (down to $min) at which $text fits in $maxW. */
+function fit_size(float $size, float $min, string $font, string $text, int $maxW): float
+{
+    while ($size > $min && text_width($size, $font, $text) > $maxW) $size -= 1;
+    return $size;
+}
+
+/**
+ * Draw text with its baseline at $y. Anti-aliasing is disabled (negative
+ * color) so every pixel is a pure panel color.
+ */
+function draw_text($im, float $size, int $x, int $y, int $color, string $font, string $text, string $align = 'left'): void
+{
+    $w = text_width($size, $font, $text);
+    if ($align === 'center') $x -= intdiv($w, 2);
+    if ($align === 'right') $x -= $w;
+    imagettftext($im, $size, 0, $x, $y, -$color, $font, $text);
+}
+
+/** Simple weather glyph drawn with pure panel colors, centered at ($cx,$cy), size ~2r. */
+function draw_weather_icon($im, string $icon, int $cx, int $cy, int $r): void
+{
+    $black = pen($im, 'black');
+    $white = pen($im, 'white');
+    $yellow = pen($im, 'yellow');
+    $blue = pen($im, 'blue');
+    $o = max(2, (int)round($r / 14));          // outline width, scales with size
+
+    $sun = function (int $x, int $y, int $rr) use ($im, $yellow, $black, $o) {
+        imagesetthickness($im, $o);
+        for ($a = 0; $a < 360; $a += 45) {
+            $t = deg2rad($a);
+            imageline($im, (int)($x + cos($t) * $rr * 1.3), (int)($y + sin($t) * $rr * 1.3),
+                      (int)($x + cos($t) * $rr * 1.65), (int)($y + sin($t) * $rr * 1.65), $black);
+        }
+        imagesetthickness($im, 1);
+        imagefilledellipse($im, $x, $y, $rr * 2 + 2 * $o, $rr * 2 + 2 * $o, $black);
+        imagefilledellipse($im, $x, $y, $rr * 2, $rr * 2, $yellow);
+    };
+    $cloud = function (int $x, int $y, int $s) use ($im, $white, $black, $o) {
+        // [dx, dy, radius] in units of $s; flat bottom at y + 0.5s
+        $parts = [[-0.75, 0.2, 0.3], [-0.3, -0.05, 0.45], [0.25, -0.2, 0.55], [0.75, 0.15, 0.35]];
+        $bottom = (int)($y + 0.5 * $s);
+        foreach ([[$black, $o], [$white, 0]] as [$col, $grow]) {   // black silhouette, then white inset
+            foreach ($parts as [$dx, $dy, $rr]) {
+                $dia = (int)($rr * $s * 2) + 2 * $grow;
+                imagefilledellipse($im, (int)($x + $dx * $s), (int)($y + $dy * $s), $dia, $dia, $col);
+            }
+            imagefilledrectangle($im, (int)($x - 0.75 * $s), (int)($y + 0.1 * $s),
+                                 (int)($x + 0.75 * $s), $bottom + $grow, $col);
+        }
+    };
+
+    switch ($icon) {
+        case 'sun':
+            $sun($cx, $cy, (int)($r * 0.55));
+            break;
+        case 'partly':
+            $sun($cx + (int)($r * 0.35), $cy - (int)($r * 0.3), (int)($r * 0.4));
+            $cloud($cx - (int)($r * 0.1), $cy + (int)($r * 0.15), (int)($r * 0.6));
+            break;
+        case 'fog':
+            $h = max(2, (int)round($r / 12));
+            for ($i = -1; $i <= 1; $i++) {
+                $y = $cy + $i * (int)($r * 0.4);
+                imagefilledrectangle($im, $cx - $r, $y - $h, $cx + $r, $y + $h, $black);
+            }
+            break;
+        case 'storm':
+        case 'rain':
+        case 'cloud':
+            $lift = $icon === 'cloud' ? 0 : (int)($r * 0.25);
+            $cloud($cx, $cy - $lift, (int)($r * 0.75));
+            if ($icon === 'rain') {
+                $w = max(1, (int)round($r / 16));
+                for ($i = -1; $i <= 1; $i++) {
+                    $x = $cx + $i * (int)($r * 0.45);
+                    imagefilledrectangle($im, $x - $w, $cy + (int)($r * 0.42), $x + $w, $cy + (int)($r * 0.9), $blue);
+                }
+            } elseif ($icon === 'storm') {
+                $p = [[0.1, 0.3], [-0.3, 0.72], [0.0, 0.72], [-0.18, 1.05], [0.38, 0.58], [0.08, 0.58]];
+                $pts = [];
+                foreach ($p as [$dx, $dy]) { $pts[] = $cx + (int)($dx * $r); $pts[] = $cy + (int)($dy * $r); }
+                imagefilledpolygon($im, $pts, $yellow);
+                imagepolygon($im, $pts, $black);
+            }
+            break;
+    }
+}
+
+/* ---------------- Calendar band ---------------- */
+
+function render_band(int $ts, ?array $weather, array $customSolar, array $customLunar)
+{
+    $W = PANEL_W;
+    $H = BAND_HEIGHT;
+    $im = imagecreatetruecolor($W, $H);
+    imagealphablending($im, true);
+    $white = pen($im, 'white');
+    $black = pen($im, 'black');
+    $red = pen($im, 'red');
+    imagefilledrectangle($im, 0, 0, $W - 1, $H - 1, $white);
+    imagefilledrectangle($im, 0, 0, $W - 1, 5, $black);           // separator from photo
+
+    [$d, $m, $y, $wd] = array_map('intval', explode(' ', date('j n Y w', $ts)));
+    $lunar = solar_to_lunar($d, $m, $y);
+    $hol = holidays_for($d, $m, $y, $lunar, $customSolar, $customLunar);
+    $isRed = $wd === 0 || $hol['off'];
+    $tk = tiet_khi($lunar['jd']);
+
+    // Column 1: big date
+    $c1 = 150;
+    draw_text($im, 150, $c1, 205, $isRed ? $red : $black, FONT_XBOLD, (string)$d, 'center');
+    draw_text($im, 24, $c1, 270, $black, FONT_BOLD, sprintf('THÁNG %d · %d', $m, $y), 'center');
+    imagefilledrectangle($im, 300, 40, 302, $H - 30, $black);
+
+    // Column 2: weekday, lunar, can-chi, events
+    $x2 = 330;
+    $col2W = 470;
+    draw_text($im, 42, $x2, 82, $wd === 0 ? $red : $black, FONT_BOLD, WEEKDAYS[$wd]);
+
+    $ld = $lunar['day'];
+    $lunarDay = $ld === 1 ? 'Mùng 1' : ($ld === 15 ? 'Rằm' : ($ld <= 10 ? "Mùng $ld" : (string)$ld));
+    $lunarText = sprintf('Âm lịch: %s tháng %d%s', $lunarDay, $lunar['month'], $lunar['leap'] ? ' (nhuận)' : '');
+    $special = $ld === 1 || $ld === 15;
+    draw_text($im, fit_size(30, 20, FONT_BOLD, $lunarText, $col2W), $x2, 135,
+              $special ? $red : $black, FONT_BOLD, $lunarText);
+
+    $canChi = sprintf('Năm %s · Tháng %s · Ngày %s', can_chi_year($lunar['year']),
+                      can_chi_month($lunar['month'], $lunar['year']), can_chi_day($lunar['jd']));
+    draw_text($im, fit_size(19, 13, FONT_REG, $canChi, $col2W), $x2, 180, $black, FONT_REG, $canChi);
+
+    $gio = 'Giờ hoàng đạo: ' . implode(', ', gio_hoang_dao($lunar['jd']));
+    draw_text($im, fit_size(19, 13, FONT_REG, $gio, $col2W), $x2, 218, $black, FONT_REG, $gio);
+
+    if ($hol['names']) {
+        $event = implode(' · ', $hol['names']);
+        draw_text($im, fit_size(24, 15, FONT_BOLD, $event, $col2W), $x2, 275, $red, FONT_BOLD, $event);
+    } else {
+        $tkText = ($tk['starts_today'] ? 'Hôm nay bắt đầu tiết ' : 'Tiết ') . $tk['name'];
+        draw_text($im, fit_size(22, 15, FONT_BOLD, $tkText, $col2W), $x2, 275,
+                  $tk['starts_today'] ? $red : $black, FONT_BOLD, $tkText);
+    }
+    imagefilledrectangle($im, 830, 40, 832, $H - 30, $black);
+
+    // Column 3: weather — now + 7-day forecast
+    $x3 = 852;
+    $col3R = 1180;
+    $col3W = $col3R - $x3;
+    draw_text($im, fit_size(17, 12, FONT_BOLD, WEATHER_PLACE, $col3W), $x3, 64, $black, FONT_BOLD, WEATHER_PLACE);
+    if ($weather) {
+        $temp = is_nan($weather['now']) ? '--' : (string)round($weather['now']);
+        draw_text($im, 30, $x3, 106, $black, FONT_XBOLD, $temp . '°C');
+        $tx = $x3 + text_width(30, FONT_XBOLD, $temp . '°C') + 14;
+        $now = $weather['text'] . ($weather['stale'] ? ' (cũ)' : '');
+        draw_text($im, fit_size(18, 12, FONT_BOLD, $now, $col3R - $tx), $tx, 104, $black, FONT_BOLD, $now);
+
+        $short = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+        $today = date('Y-m-d', $ts);
+        $y = 136;
+        foreach (array_slice($weather['days'] ?? [], 0, 7) as $day) {
+            $dts = strtotime($day['date'] . ' 12:00');
+            $isToday = $day['date'] === $today;
+            $label = $isToday ? 'Nay' : $short[(int)date('w', $dts)] . ' ' . date('j', $dts);
+            $font = $isToday ? FONT_BOLD : FONT_REG;
+            draw_text($im, 16, $x3, $y, (int)date('w', $dts) === 0 ? $red : $black, $font, $label);
+            draw_weather_icon($im, $day['icon'], $x3 + 92, $y - 7, 13);
+            draw_text($im, 16, $x3 + 124, $y, $black, $font, sprintf('%d–%d°', round($day['min']), round($day['max'])));
+            draw_text($im, 16, $col3R, $y, pen($im, 'blue'), $font, $day['rain'] . '%', 'right');
+            $y += 26;
+        }
+    } else {
+        draw_text($im, 20, $x3, 150, $black, FONT_BOLD, 'Không lấy được');
+        draw_text($im, 20, $x3, 182, $black, FONT_BOLD, 'thời tiết');
+    }
+    return $im;
+}
+
+/* ---------------- Packing into the panel .bin ---------------- */
+
+/** Nearest pen for any stray non-pure pixel. */
+function nibble_for_rgb(int $rgb, array &$memo): int
+{
+    if (isset($memo[$rgb])) return $memo[$rgb];
+    $r = $rgb >> 16; $g = ($rgb >> 8) & 0xFF; $b = $rgb & 0xFF;
+    $best = 0x1; $bestD = PHP_INT_MAX;
+    foreach (PEN as [$c, $nib]) {
+        $d = (($c >> 16) - $r) ** 2 + ((($c >> 8) & 0xFF) - $g) ** 2 + (($c & 0xFF) - $b) ** 2;
+        if ($d < $bestD) { $bestD = $d; $best = $nib; }
+    }
+    return $memo[$rgb] = $best;
+}
+
+/**
+ * Write band pixels into rows [PANEL_H - BAND_HEIGHT, PANEL_H) of the .bin.
+ * Layout matches eink.html "rowMajorXFlip": stored x = W-1-x, 2 px/byte, high nibble first.
+ */
+function patch_band(string $bin, $band): string
+{
+    $memo = [];
+    foreach (PEN as [$c, $nib]) $memo[$c] = $nib;
+    $rowBytes = PANEL_W / 2;
+    $y0 = PANEL_H - BAND_HEIGHT;
+    for ($by = 0; $by < BAND_HEIGHT; $by++) {
+        $row = '';
+        for ($sx = 0; $sx < PANEL_W; $sx += 2) {
+            $hi = nibble_for_rgb(imagecolorat($band, PANEL_W - 1 - $sx, $by) & 0xFFFFFF, $memo);
+            $lo = nibble_for_rgb(imagecolorat($band, PANEL_W - 2 - $sx, $by) & 0xFFFFFF, $memo);
+            $row .= chr(($hi << 4) | $lo);
+        }
+        $bin = substr_replace($bin, $row, ($y0 + $by) * $rowBytes, $rowBytes);
+    }
+    return $bin;
+}
+
+function bin_to_png($bin)
+{
+    $im = imagecreatetruecolor(PANEL_W, PANEL_H);
+    $cols = [];
+    foreach (PREVIEW_RGB as $nib => $rgb) $cols[$nib] = $rgb;
+    $rowBytes = PANEL_W / 2;
+    for ($y = 0; $y < PANEL_H; $y++) {
+        for ($i = 0; $i < $rowBytes; $i++) {
+            $byte = ord($bin[$y * $rowBytes + $i]);
+            $sx = $i * 2;
+            imagesetpixel($im, PANEL_W - 1 - $sx, $y, $cols[$byte >> 4] ?? 0xFF00FF);
+            imagesetpixel($im, PANEL_W - 2 - $sx, $y, $cols[$byte & 0xF] ?? 0xFF00FF);
+        }
+    }
+    return $im;
+}
+
+/* ---------------- Main ---------------- */
+
+$ts = resolve_date();
+$weather = get_weather(WEATHER_LAT, WEATHER_LON, cache_file('weather.json'), WEATHER_CACHE_TTL);
+$band = render_band($ts, $weather, $CUSTOM_SOLAR, $CUSTOM_LUNAR);
+$bin = patch_band(load_photo_bin($_GET['photo'] ?? null), $band);
+
+header('Cache-Control: no-store');
+if (($_GET['format'] ?? 'bin') === 'png') {
+    header('Content-Type: image/png');
+    $png = bin_to_png($bin);
+    imagepng($png);
+} else {
+    header('Content-Type: application/octet-stream');
+    header('Content-Length: ' . strlen($bin));
+    echo $bin;
+}

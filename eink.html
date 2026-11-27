@@ -57,6 +57,14 @@
              style="width:100%;padding:8px;border-radius:5px;border:none;background:#1f4068;color:#e5e5e5;">
     </div>
 
+    <h2>Khung ảnh</h2>
+    <div class="controls-group">
+      <select id="frameMode">
+        <option value="full">Toàn màn hình 1200×1600</option>
+        <option value="band">Chừa dải lịch: ảnh 1200×1280, dưới để trống 320px</option>
+      </select>
+    </div>
+
     <h2>Dithering</h2>
     <div class="controls-group">
       <select id="ditherType">
@@ -415,6 +423,14 @@
       syncOutputs(); scheduleRender();
     });
     document.getElementById('ditherType').addEventListener('change', scheduleRender);
+    document.getElementById('frameMode').addEventListener('change', () => {
+      try { localStorage.setItem('neoframe.frameMode', document.getElementById('frameMode').value); } catch (e) {}
+      if (srcImg) { buildSource(); scheduleRender(); }
+    });
+    try {
+      const fm = localStorage.getItem('neoframe.frameMode');
+      if (fm === 'full' || fm === 'band') document.getElementById('frameMode').value = fm;
+    } catch (e) {}
     document.getElementById('serpentine').addEventListener('change', scheduleRender);
     document.getElementById('previewReal').addEventListener('change', () => { if (indexMap) drawIndexMap(indexMap); });
     document.getElementById('paletteDefault').addEventListener('click', () => setPalette(DEFAULT_PALETTE));
@@ -432,6 +448,28 @@
       document.querySelector('.back-to-top').style.display = window.scrollY > 300 ? 'block' : 'none';
     });
 
+    // Chiều cao dải lịch do server (calendar.php) vẽ đè lên — phải khớp BAND_HEIGHT trong config.php
+    const CALENDAR_BAND_H = 320;
+    let srcImg = null;
+
+    // cover + crop ảnh gốc vào vùng ảnh (cả màn, hoặc chừa dải lịch phía dưới) trên canvas tạm
+    function buildSource(){
+      if (!srcImg) return;
+      const band = document.getElementById('frameMode').value === 'band';
+      const areaH = band ? H - CALENDAR_BAND_H : H;
+      const off = document.createElement('canvas');
+      off.width = W; off.height = H;
+      const ctx = off.getContext('2d');
+      ctx.imageSmoothingQuality = 'high';
+      const scale = Math.max(W / srcImg.width, areaH / srcImg.height);
+      const sw = W / scale, sh = areaH / scale;
+      const sx = (srcImg.width - sw) / 2, sy = (srcImg.height - sh) / 2;
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+      ctx.drawImage(srcImg, sx, sy, sw, sh, 0, 0, W, areaH);
+      srcImageData = ctx.getImageData(0, 0, W, H);
+      log(`Ảnh ${srcImg.width}x${srcImg.height} → crop ${W}x${areaH}` + (band ? ` (chừa ${CALENDAR_BAND_H}px cho lịch)` : ''));
+    }
+
     function handleFileUpload(ev){
       const file = ev.target.files[0];
       ev.target.value = '';
@@ -440,18 +478,8 @@
       reader.onload = e => {
         const img = new Image();
         img.onload = () => {
-          // cover + crop vào 1200x1600 trên canvas tạm (không đụng canvas preview)
-          const off = document.createElement('canvas');
-          off.width = W; off.height = H;
-          const ctx = off.getContext('2d');
-          ctx.imageSmoothingQuality = 'high';
-          const scale = Math.max(W / img.width, H / img.height);
-          const sw = W / scale, sh = H / scale;
-          const sx = (img.width - sw) / 2, sy = (img.height - sh) / 2;
-          ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
-          ctx.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
-          srcImageData = ctx.getImageData(0, 0, W, H);
-          log(`Đã tải ảnh ${img.width}x${img.height} → crop ${W}x${H}`);
+          srcImg = img;
+          buildSource();
           render();
         };
         img.src = e.target.result;
