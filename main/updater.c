@@ -51,7 +51,7 @@ static void store_version(int version)
     nvs_close(h);
 }
 
-// Decode rowMajorXFlip packed 4bpp and send to panel using pic_display_test
+// Decode rowMajorXFlip packed 4bpp (server format) and send to panel using pic_display_test
 static void render_packed_rowMajorXFlip(const uint8_t* data, int len)
 {
     const int W = 1200;
@@ -62,18 +62,24 @@ static void render_packed_rowMajorXFlip(const uint8_t* data, int len)
         return;
     }
 
-    // The firmware's pic_display_test expects a buffer laid out as row-major with X flipped already:
-    // eink.html exporter already outputs rowMajorXFlip → the packed order matches what pic_display_test packs/reads.
-    // So we can pass the packed bytes directly after expanding to controller's expected format per row halves.
-
-    // However, pic_display_test expects a contiguous byte-per-two-pixels array with the same packing. We can pass data as is.
-    // But we need a writable buffer because pic_display_test uses indices; allocate and copy for safety.
+    // Files from the server store each row mirrored (x' = W-1-x, server/eink
+    // PANEL_MIRROR_X = true). pic_display_test sends bytes in natural left→right
+    // order, so un-mirror every row: reverse its bytes and swap the two pixels
+    // inside each byte.
     unsigned char* buf = (unsigned char*)malloc(expected);
     if (!buf) {
         ESP_LOGE(TAG, "No memory for image buffer");
         return;
     }
-    memcpy(buf, data, expected);
+    const int row_bytes = W / 2;
+    for (int y = 0; y < H; ++y) {
+        const uint8_t* src = data + y * row_bytes;
+        unsigned char* dst = buf + y * row_bytes;
+        for (int i = 0; i < row_bytes; ++i) {
+            uint8_t v = src[row_bytes - 1 - i];
+            dst[i] = (unsigned char)((v << 4) | (v >> 4));
+        }
+    }
 
     initEPD();
     pic_display_test(buf);

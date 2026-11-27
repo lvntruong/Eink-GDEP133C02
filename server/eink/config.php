@@ -35,6 +35,11 @@ const CACHE_DIR = __DIR__ . '/cache';
 // index.php crops photos to 1200x1280 in "Chừa dải lịch" mode.
 const BAND_HEIGHT = 320;
 
+// .bin pixel order: true = each row stored right → left (x' = 1199 - x).
+// The firmware (main/updater.c render_packed_rowMajorXFlip) un-mirrors rows
+// before drawing, so keep this true. index.php and calendar.php both follow it.
+const PANEL_MIRROR_X = true;
+
 // Family events. Key = 'ngày-tháng'.
 $CUSTOM_SOLAR = [
     // '15-3' => 'Sinh nhật Mẹ',

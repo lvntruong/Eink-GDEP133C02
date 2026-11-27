@@ -9,6 +9,7 @@ $SERVER_STATE = [
     'version' => gallery_read_version()['settings']['current_version'] ?? null,
     'needPassword' => ADMIN_PASSWORD !== '',
     'bandHeight' => BAND_HEIGHT,
+    'mirrorX' => PANEL_MIRROR_X,
 ];
 ?>
 <!DOCTYPE html>
@@ -29,6 +30,8 @@ $SERVER_STATE = [
     input[type="file"] { display:none; }
     select, input[type="range"] { width:100%; padding:8px; border-radius:5px; border:none; outline:none; font-size:1em; background:#1f4068; color:#e5e5e5; margin-bottom:10px; }
     #canvas { border:2px solid #00adb5; border-radius:8px; margin:15px auto; display:block; max-width:100%; height:auto; background:#fff; }
+    #canvas.croppable { cursor:grab; touch-action:none; }
+    #canvas.dragging { cursor:grabbing; }
     .controls-group { margin-bottom:15px; }
     .controls-group label { display:block; font-size:.9em; margin-bottom:5px; }
     .slider-container { display:flex; align-items:center; gap:10px; margin-bottom:6px; }
@@ -87,6 +90,14 @@ $SERVER_STATE = [
         <option value="band" selected>Chừa dải lịch: ảnh 1200×1280, dưới để trống 320px</option>
         <option value="full">Toàn màn hình 1200×1600</option>
       </select>
+      <div class="slider-container">
+        <label for="cropZoom">Thu phóng</label>
+        <input type="range" id="cropZoom" min="0.5" max="4" step="0.01" value="1">
+        <output for="cropZoom">100%</output>
+      </div>
+      <p class="hint">Kéo trên ảnh xem trước để chọn vùng giữ lại, lăn chuột hoặc dùng thanh trên để phóng to / thu nhỏ.
+        100% = phủ kín khung; thu nhỏ hết cỡ = giữ trọn ảnh, phần thừa để trắng.</p>
+      <button class="secondary" id="cropReset">Căn giữa lại</button>
     </div>
 
     <h2>Dithering</h2>
@@ -166,7 +177,7 @@ $SERVER_STATE = [
       <p class="hint">Khung chỉ tải <code>calendar.php</code>: ảnh mới lưu được chiếu trước (trong khoảng 30 giây, cách lần vẽ trước ít nhất 3 phút), sau đó lần lượt các ảnh cũ hơn rồi quay vòng.</p>
       <div class="row">
         <label for="interval">Đổi ảnh sau</label>
-        <input type="number" id="interval" min="180" step="60"> giây
+        <input type="number" id="interval" min="60" step="60"> giây
         <button class="secondary" id="saveInterval">Lưu</button>
       </div>
       <h2>Ảnh trên server <span id="galleryCount"></span></h2>
@@ -185,7 +196,7 @@ $SERVER_STATE = [
     const W = 1200, H = 1600;
 
     // Xuất .bin: row-major + đảo X (khớp pic_display_test trong firmware)
-    const BIN_EXPORT_LAYOUT = 'rowMajorXFlip'; // 'rowMajor' hoặc 'rowMajorXFlip'
+    const BIN_EXPORT_LAYOUT = SERVER.mirrorX ? 'rowMajorXFlip' : 'rowMajor'; // theo PANEL_MIRROR_X trong config.php
 
     // Thứ tự palette nội bộ (index 0..5)
     const COLORS = ['black', 'white', 'yellow', 'red', 'blue', 'green'];
@@ -468,7 +479,7 @@ $SERVER_STATE = [
     document.getElementById('ditherType').addEventListener('change', scheduleRender);
     document.getElementById('frameMode').addEventListener('change', () => {
       try { localStorage.setItem('neoframe.frameMode', document.getElementById('frameMode').value); } catch (e) {}
-      if (srcImg) { buildSource(); scheduleRender(); }
+      if (srcImg) cropChanged(true);
     });
     try {
       const fm = localStorage.getItem('neoframe.frameMode');
@@ -495,23 +506,111 @@ $SERVER_STATE = [
     const CALENDAR_BAND_H = SERVER.bandHeight;
     let srcImg = null;
 
-    // cover + crop ảnh gốc vào vùng ảnh (cả màn, hoặc chừa dải lịch phía dưới) trên canvas tạm
+    // Crop: z = độ phóng so với "phủ kín" (1 = cover), (cx, cy) = tâm vùng giữ lại, theo tỉ lệ 0..1 của ảnh gốc
+    const crop = { z:1, cx:0.5, cy:0.5, zMin:1 };
+    const CROP_ZMAX = 4;
+
+    function photoAreaH(){
+      return document.getElementById('frameMode').value === 'band' ? H - CALENDAR_BAND_H : H;
+    }
+    // Tính vị trí vẽ ảnh gốc lên vùng ảnh; kẹp tâm để không lộ nền trắng khi ảnh còn phủ được
+    function cropPlacement(){
+      const iw = srcImg.width, ih = srcImg.height, areaH = photoAreaH();
+      const cover = Math.max(W / iw, areaH / ih);
+      crop.zMin = Math.min(W / iw, areaH / ih) / cover;            // giữ trọn ảnh
+      crop.z = Math.min(CROP_ZMAX, Math.max(crop.zMin, crop.z));
+      const s = cover * crop.z;
+      const clampC = (c, visible, full) => {
+        if (visible >= full) return 0.5;                            // ảnh nhỏ hơn khung theo chiều này → căn giữa
+        const h = visible / 2 / full;
+        return Math.min(1 - h, Math.max(h, c));
+      };
+      crop.cx = clampC(crop.cx, W / s, iw);
+      crop.cy = clampC(crop.cy, areaH / s, ih);
+      return { s, areaH, dx: W / 2 - crop.cx * iw * s, dy: areaH / 2 - crop.cy * ih * s, dw: iw * s, dh: ih * s };
+    }
+    function paintPhoto(ctx){
+      const p = cropPlacement();
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+      ctx.save();
+      ctx.beginPath(); ctx.rect(0, 0, W, p.areaH); ctx.clip();
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(srcImg, p.dx, p.dy, p.dw, p.dh);
+      ctx.restore();
+      return p;
+    }
+    function syncZoomUI(){
+      const z = document.getElementById('cropZoom');
+      z.min = crop.zMin.toFixed(3); z.value = crop.z;
+      document.querySelector('output[for="cropZoom"]').textContent = Math.round(crop.z * 100) + '%';
+    }
+    // Ảnh nguồn đã crop (1200x1600) cho bước dither
     function buildSource(){
       if (!srcImg) return;
-      const band = document.getElementById('frameMode').value === 'band';
-      const areaH = band ? H - CALENDAR_BAND_H : H;
       const off = document.createElement('canvas');
       off.width = W; off.height = H;
       const ctx = off.getContext('2d');
-      ctx.imageSmoothingQuality = 'high';
-      const scale = Math.max(W / srcImg.width, areaH / srcImg.height);
-      const sw = W / scale, sh = areaH / scale;
-      const sx = (srcImg.width - sw) / 2, sy = (srcImg.height - sh) / 2;
-      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
-      ctx.drawImage(srcImg, sx, sy, sw, sh, 0, 0, W, areaH);
+      paintPhoto(ctx);
       srcImageData = ctx.getImageData(0, 0, W, H);
-      log(`Ảnh ${srcImg.width}x${srcImg.height} → crop ${W}x${areaH}` + (band ? ` (chừa ${CALENDAR_BAND_H}px cho lịch)` : ''));
+      syncZoomUI();
     }
+    // Xem nhanh khi đang kéo/phóng: ảnh gốc chưa dither + vùng dải lịch tô mờ
+    function previewCrop(){
+      const ctx = document.getElementById('canvas').getContext('2d');
+      const p = paintPhoto(ctx);
+      if (p.areaH < H){
+        ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(0, p.areaH, W, H - p.areaH);
+        ctx.fillStyle = '#fff'; ctx.font = 'bold 48px sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText('Dải lịch', W / 2, p.areaH + (H - p.areaH) / 2 + 16);
+      }
+      syncZoomUI();
+    }
+    let cropTimer = null;
+    function cropChanged(immediate){
+      previewCrop();
+      clearTimeout(cropTimer);
+      const go = () => { buildSource(); render(); };
+      if (immediate) go(); else cropTimer = setTimeout(go, 300);
+    }
+    function flushCrop(){
+      clearTimeout(cropTimer);
+      buildSource();
+    }
+
+    (function setupCropControls(){
+      const cv = document.getElementById('canvas');
+      let drag = null;
+      cv.addEventListener('pointerdown', e => {
+        if (!srcImg) return;
+        drag = { x:e.clientX, y:e.clientY, cx:crop.cx, cy:crop.cy };
+        cv.setPointerCapture(e.pointerId);
+        cv.classList.add('dragging');
+        previewCrop();
+      });
+      cv.addEventListener('pointermove', e => {
+        if (!drag) return;
+        const k = W / cv.getBoundingClientRect().width;              // px CSS → px canvas
+        const s = cropPlacement().s;
+        crop.cx = drag.cx - (e.clientX - drag.x) * k / (s * srcImg.width);
+        crop.cy = drag.cy - (e.clientY - drag.y) * k / (s * srcImg.height);
+        previewCrop();
+      });
+      const end = () => { if (!drag) return; drag = null; cv.classList.remove('dragging'); cropChanged(true); };
+      cv.addEventListener('pointerup', end);
+      cv.addEventListener('pointercancel', end);
+      cv.addEventListener('wheel', e => {
+        if (!srcImg) return;
+        e.preventDefault();
+        crop.z *= Math.exp(-e.deltaY * 0.0015);
+        cropChanged(false);
+      }, { passive:false });
+      document.getElementById('cropZoom').addEventListener('input', e => { if (srcImg) { crop.z = +e.target.value; cropChanged(false); } });
+      document.getElementById('cropReset').addEventListener('click', () => {
+        if (!srcImg) return;
+        crop.z = 1; crop.cx = 0.5; crop.cy = 0.5;
+        cropChanged(true);
+      });
+    })();
 
     function handleFileUpload(ev){
       const file = ev.target.files[0];
@@ -522,7 +621,10 @@ $SERVER_STATE = [
         const img = new Image();
         img.onload = () => {
           srcImg = img;
+          crop.z = 1; crop.cx = 0.5; crop.cy = 0.5;
+          document.getElementById('canvas').classList.add('croppable');
           buildSource();
+          log(`Ảnh ${img.width}x${img.height} — kéo trên ảnh để chọn vùng giữ lại`);
           render();
         };
         img.src = e.target.result;
@@ -600,8 +702,9 @@ $SERVER_STATE = [
       if (!srcImg) { log('Chưa có ảnh — hãy Upload Image trước.'); return; }
       if (document.getElementById('frameMode').value !== 'band'
           && !confirm('Ảnh đang ở chế độ toàn màn hình, dải lịch sẽ che 320px dưới cùng. Vẫn lưu?')) return;
+      flushCrop();
       clearTimeout(renderTimer);
-      render();                                  // đảm bảo .bin khớp đúng các thanh chỉnh hiện tại
+      render();                                  // đảm bảo .bin khớp đúng vùng crop + các thanh chỉnh hiện tại
       const btn = document.getElementById('saveToServer');
       btn.disabled = true; btn.textContent = 'Đang lưu…';
       try {

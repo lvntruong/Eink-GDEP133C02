@@ -19,7 +19,7 @@ Mở `index.php` → Upload Image → chỉnh → **Lưu ảnh này lên khung**
 - Ảnh được dither ngay trên trình duyệt, server chỉ lưu `.bin` (960000 byte) + thumbnail `.jpg` vào `img/`.
 - Mỗi lần upload, `version.json` tăng `current_version` → khung tải lại trong khoảng 30 giây
   (vẫn giữ khoảng cách tối thiểu 3 phút giữa 2 lần vẽ để bảo vệ màn).
-- "Đổi ảnh sau" ghi `image_change_interval_sec` (≥ 180 giây); xoá ảnh / đổi chu kỳ không tăng version.
+- "Đổi ảnh sau" ghi `image_change_interval_sec` (≥ 60 giây; firmware vẫn giữ tối thiểu 180 giây nếu ENFORCE_PANEL_MIN_REFRESH = 1); xoá ảnh / đổi chu kỳ không tăng version.
 
 `version.json` do `index.php` tự ghi, luôn chỉ có một URL:
 ```json

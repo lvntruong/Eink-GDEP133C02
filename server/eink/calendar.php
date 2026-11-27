@@ -282,7 +282,7 @@ function nibble_for_rgb(int $rgb, array &$memo): int
 
 /**
  * Write band pixels into rows [PANEL_H - BAND_HEIGHT, PANEL_H) of the .bin.
- * Layout matches eink.html "rowMajorXFlip": stored x = W-1-x, 2 px/byte, high nibble first.
+ * Row-major, 2 px/byte, high nibble first; stored x = W-1-x when PANEL_MIRROR_X (same as index.php).
  */
 function patch_band(string $bin, $band): string
 {
@@ -293,8 +293,9 @@ function patch_band(string $bin, $band): string
     for ($by = 0; $by < BAND_HEIGHT; $by++) {
         $row = '';
         for ($sx = 0; $sx < PANEL_W; $sx += 2) {
-            $hi = nibble_for_rgb(imagecolorat($band, PANEL_W - 1 - $sx, $by) & 0xFFFFFF, $memo);
-            $lo = nibble_for_rgb(imagecolorat($band, PANEL_W - 2 - $sx, $by) & 0xFFFFFF, $memo);
+            [$x0, $x1] = PANEL_MIRROR_X ? [PANEL_W - 1 - $sx, PANEL_W - 2 - $sx] : [$sx, $sx + 1];
+            $hi = nibble_for_rgb(imagecolorat($band, $x0, $by) & 0xFFFFFF, $memo);
+            $lo = nibble_for_rgb(imagecolorat($band, $x1, $by) & 0xFFFFFF, $memo);
             $row .= chr(($hi << 4) | $lo);
         }
         $bin = substr_replace($bin, $row, ($y0 + $by) * $rowBytes, $rowBytes);
@@ -312,8 +313,9 @@ function bin_to_png($bin)
         for ($i = 0; $i < $rowBytes; $i++) {
             $byte = ord($bin[$y * $rowBytes + $i]);
             $sx = $i * 2;
-            imagesetpixel($im, PANEL_W - 1 - $sx, $y, $cols[$byte >> 4] ?? 0xFF00FF);
-            imagesetpixel($im, PANEL_W - 2 - $sx, $y, $cols[$byte & 0xF] ?? 0xFF00FF);
+            [$x0, $x1] = PANEL_MIRROR_X ? [PANEL_W - 1 - $sx, PANEL_W - 2 - $sx] : [$sx, $sx + 1];
+            imagesetpixel($im, $x0, $y, $cols[$byte >> 4] ?? 0xFF00FF);
+            imagesetpixel($im, $x1, $y, $cols[$byte & 0xF] ?? 0xFF00FF);
         }
     }
     return $im;

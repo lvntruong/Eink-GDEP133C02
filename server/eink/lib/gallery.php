@@ -138,7 +138,7 @@ function gallery_handle_post(): void
             @unlink(IMG_DIR . '/' . substr($name, 0, -4) . '.jpg');
         } elseif ($action === 'settings') {
             $interval = (int)($_POST['interval'] ?? 0);
-            if ($interval < 180 || $interval > 7 * 86400) throw new RuntimeException('Chu kỳ phải từ 180 giây đến 7 ngày');
+            if ($interval < 60 || $interval > 7 * 86400) throw new RuntimeException('Chu kỳ phải từ 60 giây đến 7 ngày');
         } elseif ($action !== 'list') {
             throw new RuntimeException('Hành động không hợp lệ');
         }
