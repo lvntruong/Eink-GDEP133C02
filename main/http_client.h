@@ -7,6 +7,8 @@
 // HTTP client configuration
 #define HTTP_CLIENT_MAX_HTTP_RECV_BUFFER 1024
 #define HTTP_CLIENT_MAX_HTTP_OUTPUT_BUFFER 2048
+// Image downloads: one full TLS record (16KB) per read
+#define HTTP_CLIENT_BINARY_RECV_BUFFER 16384
 
 // Function declarations
 esp_err_t http_get_request(const char* url);

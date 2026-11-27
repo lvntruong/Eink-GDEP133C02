@@ -8,19 +8,28 @@
   <style>
     body { font-family:'Segoe UI',Tahoma,Geneva,Verdana,sans-serif; background:#1a1a2e; color:#e5e5e5; margin:0; padding:20px; min-height:100vh; display:flex; flex-direction:column; align-items:center; box-sizing:border-box; }
     h1 { font-family:'Orbitron',sans-serif; color:#00adb5; margin:10px 0; font-size:2.5em; text-shadow:2px 2px 5px rgba(0,173,181,.7); text-align:center; }
+    h2 { font-size:1em; color:#00adb5; margin:18px 0 8px; }
     .container { background:#16213e; border-radius:12px; padding:15px; box-shadow:0 10px 20px rgba(0,0,0,.3); max-width:680px; width:100%; box-sizing:border-box; }
     .file-upload-container { position:sticky; top:10px; z-index:100; background:#16213e; padding:10px 0; border-radius:8px; text-align:center; }
     label.file-label { display:inline-block; padding:12px 24px; background:#00adb5; color:#fff; border-radius:8px; cursor:pointer; font-weight:bold; transition:background-color .3s, transform .2s; font-size:1.1em; }
     label.file-label:hover { background:#007f91; transform:scale(1.05); }
     input[type="file"] { display:none; }
     select, input[type="range"] { width:100%; padding:8px; border-radius:5px; border:none; outline:none; font-size:1em; background:#1f4068; color:#e5e5e5; margin-bottom:10px; }
-    #canvas { border:2px solid #00adb5; border-radius:8px; margin:15px auto; display:block; max-width:100%; height:auto; }
+    #canvas { border:2px solid #00adb5; border-radius:8px; margin:15px auto; display:block; max-width:100%; height:auto; background:#fff; }
     .controls-group { margin-bottom:15px; }
     .controls-group label { display:block; font-size:.9em; margin-bottom:5px; }
-    .slider-container { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+    .slider-container { display:flex; align-items:center; gap:10px; margin-bottom:6px; }
     .slider-container label { flex:0 0 120px; font-size:.9em; }
+    .slider-container input[type="range"] { margin-bottom:0; }
+    .slider-container output { flex:0 0 44px; text-align:right; font-variant-numeric:tabular-nums; font-size:.9em; }
+    .row { display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:.9em; }
+    .palette { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin-bottom:10px; }
+    .palette label { display:flex; align-items:center; gap:8px; font-size:.9em; }
+    .palette input[type="color"] { width:44px; height:32px; border:none; background:none; padding:0; cursor:pointer; }
+    .hint { font-size:.8em; color:#9fb3c8; line-height:1.4; margin:4px 0 10px; }
     .button-group { display:flex; flex-wrap:wrap; justify-content:center; gap:10px; }
     button { padding:10px 20px; border:none; border-radius:8px; background:#00adb5; color:#fff; cursor:pointer; font-weight:bold; transition:background-color .3s, transform .2s; font-size:1em; }
+    button.secondary { background:#1f4068; }
     button:hover { background:#007f91; transform:scale(1.05); }
     #log { margin-top:15px; padding:10px; background:#1f4068; border-radius:8px; max-height:150px; overflow-y:auto; font-size:.9em; line-height:1.4; }
     .back-to-top { position:fixed; bottom:20px; right:20px; padding:10px 15px; background:#00adb5; color:#fff; border-radius:50%; cursor:pointer; display:none; transition:background-color .3s; }
@@ -29,7 +38,7 @@
       h1{font-size:2em;} .container{padding:10px;}
       button, label.file-label{padding:10px 15px; font-size:.9em;}
       .slider-container label{font-size:.8em; flex:0 0 90px;}
-      select, input[type="range"]{font-size:.9em;}
+      .palette { grid-template-columns:repeat(2, 1fr); }
     }
   </style>
 </head>
@@ -48,34 +57,60 @@
              style="width:100%;padding:8px;border-radius:5px;border:none;background:#1f4068;color:#e5e5e5;">
     </div>
 
+    <h2>Dithering</h2>
     <div class="controls-group">
-      <label for="ditherMode">Colors Mode:</label>
-      <select id="ditherMode">
-        <option value="sixColor">Six Colors</option>
-        <option value="fourColor">Four Colors</option>
-        <option value="blackWhiteColor">Black & White</option>
-        <option value="threeColor">Three Colors</option>
-      </select>
-    </div>
-
-    <div class="controls-group">
-      <label for="ditherType">Dithering Mode:</label>
       <select id="ditherType">
-        <option value="floydSteinberg">Floyd-Steinberg</option>
-        <option value="atkinson">Atkinson</option>
-        <option value="stucki">Stucki</option>
+        <option value="floydSteinberg">Floyd-Steinberg (ảnh chụp)</option>
+        <option value="atkinson">Atkinson (tranh vẽ / đồ hoạ, ít nhiễu)</option>
+        <option value="stucki">Stucki (mịn hơn, hạt to hơn)</option>
         <option value="jarvis">Jarvis-Judice-Ninke</option>
+        <option value="none">Không dither (chỉ màu gần nhất)</option>
       </select>
+      <label class="row"><input type="checkbox" id="serpentine" checked> Quét zig-zag (giảm vệt sọc)</label>
     </div>
 
     <div class="slider-container">
-      <label for="ditherStrength">Dither Strength:</label>
-      <input type="range" id="ditherStrength" min="0" max="5" step="0.1" value="1.0">
+      <label for="ditherStrength">Dither Strength</label>
+      <input type="range" id="ditherStrength" min="0" max="1.5" step="0.05" value="0.9">
+      <output for="ditherStrength"></output>
     </div>
 
+    <h2>Chỉnh ảnh trước khi dither</h2>
     <div class="slider-container">
-      <label for="contrast">Contrast:</label>
-      <input type="range" id="contrast" min="0.5" max="2" step="0.1" value="1.2">
+      <label for="brightness">Brightness</label>
+      <input type="range" id="brightness" min="-60" max="60" step="1" value="10">
+      <output for="brightness"></output>
+    </div>
+    <div class="slider-container">
+      <label for="contrast">Contrast</label>
+      <input type="range" id="contrast" min="0.5" max="2" step="0.05" value="1.15">
+      <output for="contrast"></output>
+    </div>
+    <div class="slider-container">
+      <label for="saturation">Saturation</label>
+      <input type="range" id="saturation" min="0" max="2.5" step="0.05" value="1.3">
+      <output for="saturation"></output>
+    </div>
+    <div class="button-group" style="justify-content:flex-start;">
+      <button class="secondary" id="resetAdjust">Reset chỉnh ảnh</button>
+    </div>
+
+    <h2>Bảng màu thật của màn</h2>
+    <div class="palette" id="palette"></div>
+    <p class="hint">
+      Đây là màu mực <b>thật</b> trên màn (tối và nhạt hơn màu "lý tưởng"). Dither theo màu thật
+      cho kết quả sát với màn nhất. Giá trị mặc định chỉ là ước lượng — để hiệu chỉnh: tải
+      <b>calibration .bin</b> bên dưới, đưa lên server cho màn hiển thị, chụp màn dưới ánh sáng
+      ban ngày (không flash), rồi dùng ô màu (có công cụ hút màu) chọn màu từ ảnh chụp.
+      Bảng màu được lưu lại trong trình duyệt.
+    </p>
+    <div class="row" style="margin-bottom:10px;">
+      <label class="row"><input type="checkbox" id="previewReal" checked> Xem trước bằng màu thật của màn</label>
+    </div>
+    <div class="button-group" style="justify-content:flex-start;">
+      <button class="secondary" id="paletteDefault">Màu ước lượng mặc định</button>
+      <button class="secondary" id="paletteIdeal">Màu lý tưởng (cũ)</button>
+      <button class="secondary" id="downloadCalib">Download calibration .bin</button>
     </div>
 
     <!-- Canvas xuất đúng kích thước panel -->
@@ -96,258 +131,298 @@
 
   <script>
     /* ---------------- Constants ---------------- */
-    // Xuất .bin mặc định: row-major + đảo X (khớp sample C draw_checkerboard/pic_display_test)
+    const W = 1200, H = 1600;
+
+    // Xuất .bin: row-major + đảo X (khớp pic_display_test trong firmware)
     const BIN_EXPORT_LAYOUT = 'rowMajorXFlip'; // 'rowMajor' hoặc 'rowMajorXFlip'
 
-    // Palette 6 màu (controller values chỉ dùng khi gửi thẳng controller8)
-    const rgbPalette = [
-      { name:"Yellow", r:255, g:255, b:  0, value:0xe2 },
-      { name:"Green",  r: 41, g:204, b: 20, value:0x96 },
-      { name:"Blue",   r:  0, g:  0, b:255, value:0x1d },
-      { name:"Red",    r:255, g:  0, b:  0, value:0x4c },
-      { name:"Black",  r:  0, g:  0, b:  0, value:0x00 },
-      { name:"White",  r:255, g:255, b:255, value:0xff }
-    ];
+    // Thứ tự palette nội bộ (index 0..5)
+    const COLORS = ['black', 'white', 'yellow', 'red', 'blue', 'green'];
+    const LABEL  = { black:'Black', white:'White', yellow:'Yellow', red:'Red', blue:'Blue', green:'Green' };
 
-    // Map index (0..5) -> nibble 4bpp theo #define màu bên firmware
-    // Hãy chỉnh cho trùng với BLACK/WHITE/YELLOW/RED/BLUE/GREEN của bạn
-    const INDEX_TO_NIBBLE = {
-      Yellow: 2,
-      Green:  5,
-      Blue:   4,
-      Red:    3,
-      Black:  0,
-      White:  1
+    // Mã 4 bit mỗi màu — PHẢI khớp main/GDEP133C02.h:
+    // BLACK 0x00, WHITE 0x11, YELLOW 0x22, RED 0x33, BLUE 0x55, GREEN 0x66
+    const NIBBLE = { black:0x0, white:0x1, yellow:0x2, red:0x3, blue:0x5, green:0x6 };
+
+    // Giá trị 1 byte/pixel cho controller (chỉ dùng bởi Send to Frame của firmware gốc)
+    const CONTROLLER8 = { black:0x00, white:0xff, yellow:0xe2, red:0x4c, blue:0x1d, green:0x96 };
+
+    const IDEAL_PALETTE = {
+      black:'#000000', white:'#ffffff', yellow:'#ffff00', red:'#ff0000', blue:'#0000ff', green:'#00ff00'
     };
-    function indexToNibble(idx) {
-      switch (idx) {
-        case 0: return INDEX_TO_NIBBLE.Yellow;
-        case 1: return INDEX_TO_NIBBLE.Green;
-        case 2: return INDEX_TO_NIBBLE.Blue;
-        case 3: return INDEX_TO_NIBBLE.Red;
-        case 4: return INDEX_TO_NIBBLE.Black;
-        case 5: return INDEX_TO_NIBBLE.White;
-        default: return 0;
-      }
+    // Ước lượng màu thật của Spectra 6 — nên hiệu chỉnh lại theo màn của bạn
+    const DEFAULT_PALETTE = {
+      black:'#191e21', white:'#e8e8e8', yellow:'#efde44', red:'#b21318', blue:'#2157ba', green:'#125f20'
+    };
+    const PALETTE_STORAGE_KEY = 'neoframe.palette.v1';
+
+    /* ---------------- State ---------------- */
+    let srcImageData = null;   // ảnh gốc đã crop 1200x1600 — KHÔNG bao giờ bị sửa
+    let indexMap = null;       // kết quả dither: Uint8Array W*H, giá trị 0..5 (theo COLORS)
+    let palette = loadPalette();
+
+    /* ---------------- Utils ---------------- */
+    function log(msg){
+      const el = document.getElementById('log');
+      el.innerHTML += msg + '<br>';
+      el.scrollTop = el.scrollHeight;
+    }
+    function hexToRgb(hex){
+      const v = parseInt(hex.slice(1), 16);
+      return { r:(v>>16)&255, g:(v>>8)&255, b:v&255 };
+    }
+    function loadPalette(){
+      try {
+        const saved = JSON.parse(localStorage.getItem(PALETTE_STORAGE_KEY) || 'null');
+        if (saved && COLORS.every(c => /^#[0-9a-f]{6}$/i.test(saved[c]))) return saved;
+      } catch (e) { /* storage không dùng được → dùng mặc định */ }
+      return { ...DEFAULT_PALETTE };
+    }
+    function savePalette(){
+      try { localStorage.setItem(PALETTE_STORAGE_KEY, JSON.stringify(palette)); } catch (e) {}
     }
 
-    /* ---------------- Color distance (Lab) ---------------- */
-    function rgbToLab(r,g,b) {
-      r/=255; g/=255; b/=255;
-      r = r>0.04045 ? Math.pow((r+0.055)/1.055,2.4) : r/12.92;
-      g = g>0.04045 ? Math.pow((g+0.055)/1.055,2.4) : g/12.92;
-      b = b>0.04045 ? Math.pow((b+0.055)/1.055,2.4) : b/12.92;
-      r*=100; g*=100; b*=100;
-      let x = r*0.4124 + g*0.3576 + b*0.1805;
-      let y = r*0.2126 + g*0.7152 + b*0.0722;
-      let z = r*0.0193 + g*0.1192 + b*0.9505;
-      x/=95.047; y/=100.0; z/=108.883;
-      x = x>0.008856 ? Math.pow(x,1/3) : (7.787*x)+(16/116);
-      y = y>0.008856 ? Math.pow(y,1/3) : (7.787*y)+(16/116);
-      z = z>0.008856 ? Math.pow(z,1/3) : (7.787*z)+(16/116);
-      return { l:(116*y)-16, a:500*(x-y), b:200*(y-z) };
+    /* ---------------- Color science ---------------- */
+    function srgbToLinear(c){
+      c /= 255;
+      return c > 0.04045 ? Math.pow((c + 0.055) / 1.055, 2.4) : c / 12.92;
     }
-    function labDistance(l1,l2) {
-      const dl=l1.l-l2.l, da=l1.a-l2.a, db=l1.b-l2.b;
-      return Math.sqrt(0.2*dl*dl + 3*da*da + 3*db*db);
+    function rgbToLab(r, g, b){
+      const R = srgbToLinear(r), G = srgbToLinear(g), B = srgbToLinear(b);
+      let x = (R*0.4124 + G*0.3576 + B*0.1805) / 0.95047;
+      let y = (R*0.2126 + G*0.7152 + B*0.0722);
+      let z = (R*0.0193 + G*0.1192 + B*0.9505) / 1.08883;
+      const f = t => t > 0.008856 ? Math.cbrt(t) : (7.787*t) + 16/116;
+      x = f(x); y = f(y); z = f(z);
+      return [116*y - 16, 500*(x - y), 200*(y - z)];
     }
 
-    function nearestPaletteIndex(r,g,b) {
-      if (r<50 && g<150 && b>100) return 2; // ưu tiên Blue như code của bạn
-      const inLab = rgbToLab(r,g,b);
-      let best=0, bestD=Infinity;
-      for (let i=0;i<rgbPalette.length;i++) {
-        const p = rgbPalette[i];
-        const d = labDistance(inLab, rgbToLab(p.r,p.g,p.b));
-        if (d<bestD){ bestD=d; best=i; }
+    // Palette dùng để tính toán (luôn là màu thật — đó là cái màn hiển thị được)
+    let palRgb = [], palLab = [];
+    // Cache màu gần nhất theo màu đã lượng tử 6 bit/kênh → nhanh hơn nhiều
+    const NEAREST_CACHE = new Int8Array(64*64*64);
+    function rebuildPalette(){
+      palRgb = COLORS.map(c => hexToRgb(palette[c]));
+      palLab = palRgb.map(p => rgbToLab(p.r, p.g, p.b));
+      NEAREST_CACHE.fill(-1);
+    }
+    function nearestIndex(r, g, b){
+      const key = ((r >> 2) << 12) | ((g >> 2) << 6) | (b >> 2);
+      const cached = NEAREST_CACHE[key];
+      if (cached >= 0) return cached;
+      const [L, A, B] = rgbToLab(r, g, b);
+      let best = 0, bestD = Infinity;
+      for (let i = 0; i < palLab.length; i++){
+        const dl = L - palLab[i][0], da = A - palLab[i][1], db = B - palLab[i][2];
+        const d = dl*dl + da*da + db*db;   // CIE76: độ sáng và màu sắc cân bằng
+        if (d < bestD){ bestD = d; best = i; }
       }
-      return best; // 0..5
+      NEAREST_CACHE[key] = best;
+      return best;
     }
 
-    /* ---------------- Dithers ---------------- */
-    function findClosestColor(r,g,b){
-      if (r<50 && g<150 && b>100) return rgbPalette[2];
-      const inputLab = rgbToLab(r,g,b);
-      let minD=Infinity, closest=rgbPalette[0];
-      for (const c of rgbPalette) {
-        const d = labDistance(inputLab, rgbToLab(c.r,c.g,c.b));
-        if (d<minD){ minD=d; closest=c; }
+    /* ---------------- Adjust ---------------- */
+    function adjustToFloat(src, brightness, contrast, saturation){
+      const d = src.data;
+      const out = new Float32Array(W * H * 3);
+      for (let i = 0, j = 0; i < d.length; i += 4, j += 3){
+        let r = d[i], g = d[i+1], b = d[i+2];
+        // saturation quanh độ sáng của pixel
+        const lum = 0.299*r + 0.587*g + 0.114*b;
+        r = lum + (r - lum) * saturation;
+        g = lum + (g - lum) * saturation;
+        b = lum + (b - lum) * saturation;
+        // contrast + brightness
+        out[j]   = (r - 128) * contrast + 128 + brightness;
+        out[j+1] = (g - 128) * contrast + 128 + brightness;
+        out[j+2] = (b - 128) * contrast + 128 + brightness;
       }
-      return closest;
-    }
-    function floydSteinbergDither(imageData, strength){
-      const {width,height} = imageData;
-      const data = imageData.data;
-      const temp = new Uint8ClampedArray(data);
-      for (let y=0;y<height;y++){
-        for (let x=0;x<width;x++){
-          const idx=(y*width+x)*4;
-          const r=temp[idx], g=temp[idx+1], b=temp[idx+2];
-          const c=findClosestColor(r,g,b);
-          const errR=(r-c.r)*strength, errG=(g-c.g)*strength, errB=(b-c.b)*strength;
-          if (x+1<width){
-            const iR=idx+4;
-            temp[iR]+=errR*7/16; temp[iR+1]+=errG*7/16; temp[iR+2]+=errB*7/16;
-          }
-          if (y+1<height){
-            if (x>0){
-              const iDL=idx+width*4-4;
-              temp[iDL]+=errR*3/16; temp[iDL+1]+=errG*3/16; temp[iDL+2]+=errB*3/16;
-            }
-            const iD=idx+width*4;
-            temp[iD]+=errR*5/16; temp[iD+1]+=errG*5/16; temp[iD+2]+=errB*5/16;
-            if (x+1<width){
-              const iDR=idx+width*4+4;
-              temp[iDR]+=errR*1/16; temp[iDR+1]+=errG*1/16; temp[iDR+2]+=errB*1/16;
-            }
-          }
-          data[idx]=c.r; data[idx+1]=c.g; data[idx+2]=c.b;
-        }
-      }
-      return imageData;
-    }
-    function atkinsonDither(imageData, strength){
-      const {width,height} = imageData;
-      const data=imageData.data;
-      const temp=new Uint8ClampedArray(data);
-      const frac=1/8;
-      for (let y=0;y<height;y++){
-        for (let x=0;x<width;x++){
-          const idx=(y*width+x)*4;
-          const r=temp[idx], g=temp[idx+1], b=temp[idx+2];
-          const c=findClosestColor(r,g,b);
-          data[idx]=c.r; data[idx+1]=c.g; data[idx+2]=c.b;
-          const errR=(r-c.r)*strength, errG=(g-c.g)*strength, errB=(b-c.b)*strength;
-          if (x+1<width){ const j=idx+4; temp[j]+=errR*frac; temp[j+1]+=errG*frac; temp[j+2]+=errB*frac; }
-          if (x+2<width){ const j=idx+8; temp[j]+=errR*frac; temp[j+1]+=errG*frac; temp[j+2]+=errB*frac; }
-          if (y+1<height){
-            if (x>0){ const j=idx+width*4-4; temp[j]+=errR*frac; temp[j+1]+=errG*frac; temp[j+2]+=errB*frac; }
-            { const j=idx+width*4; temp[j]+=errR*frac; temp[j+1]+=errG*frac; temp[j+2]+=errB*frac; }
-            if (x+1<width){ const j=idx+width*4+4; temp[j]+=errR*frac; temp[j+1]+=errG*frac; temp[j+2]+=errB*frac; }
-          }
-          if (y+2<height){ const j=idx+width*8; temp[j]+=errR*frac; temp[j+1]+=errG*frac; temp[j+2]+=errB*frac; }
-        }
-      }
-      return imageData;
-    }
-    function kernelDiffuse(imageData, strength, kernel, divisor){
-      const {width,height}=imageData;
-      const data=imageData.data;
-      const temp=new Uint8ClampedArray(data);
-      for (let y=0;y<height;y++){
-        for (let x=0;x<width;x++){
-          const idx=(y*width+x)*4;
-          const r=temp[idx], g=temp[idx+1], b=temp[idx+2];
-          const c=findClosestColor(r,g,b);
-          const errR=(r-c.r)*strength, errG=(g-c.g)*strength, errB=(b-c.b)*strength;
-          data[idx]=c.r; data[idx+1]=c.g; data[idx+2]=c.b;
-          for (const [dx,dy,w] of kernel){
-            const nx=x+dx, ny=y+dy;
-            if (nx>=0 && nx<width && ny>=0 && ny<height){
-              const j=(ny*width+nx)*4; const f=w/divisor;
-              temp[j]+=errR*f; temp[j+1]+=errG*f; temp[j+2]+=errB*f;
-            }
-          }
-        }
-      }
-      return imageData;
-    }
-    function stuckiDither(imageData, s){
-      const k=[[1,0,8],[2,0,4],[-2,1,2],[-1,1,4],[0,1,8],[1,1,4],[2,1,2],[-2,2,1],[-1,2,2],[0,2,4],[1,2,2],[2,2,1]];
-      return kernelDiffuse(imageData, s, k, 42);
-    }
-    function jarvisDither(imageData, s){
-      const k=[[1,0,7],[2,0,5],[-2,1,3],[-1,1,5],[0,1,7],[1,1,5],[2,1,3],[-2,2,1],[-1,2,3],[0,2,5],[1,2,3],[2,2,1]];
-      return kernelDiffuse(imageData, s, k, 48);
-    }
-    function ditherImage(imageData){
-      const t=document.getElementById('ditherType').value;
-      const s=parseFloat(document.getElementById('ditherStrength').value);
-      switch(t){
-        case 'floydSteinberg': return floydSteinbergDither(imageData,s);
-        case 'atkinson':       return atkinsonDither(imageData,s);
-        case 'stucki':         return stuckiDither(imageData,s);
-        case 'jarvis':         return jarvisDither(imageData,s);
-        default: return imageData;
-      }
+      return out;
     }
 
-    /* ---------------- Processing & Packing ---------------- */
-    function remapLayoutIndex8(idx8, width, height, layout){
-      if (layout === 'rowMajor') return idx8;
-      const out = new Uint8Array(idx8.length);
-      if (layout === 'rowMajorXFlip'){
-        // đảo X: new_x = W-1-x (sau đó pack theo cặp 2 pixel/byte)
-        for (let y=0;y<height;y++){
-          for (let x=0;x<width;x++){
-            const src = y*width + x;
-            const dst = y*width + (width-1-x);
-            out[dst] = idx8[src];
+    /* ---------------- Dither ---------------- */
+    // [dx, dy, weight] — dx tính theo hướng quét (được lật khi quét ngược)
+    const KERNELS = {
+      floydSteinberg: { div:16, k:[[1,0,7],[-1,1,3],[0,1,5],[1,1,1]] },
+      // Atkinson chỉ khuếch tán 6/8 sai số → tương phản cao, ít nhiễu
+      atkinson:       { div:8,  k:[[1,0,1],[2,0,1],[-1,1,1],[0,1,1],[1,1,1],[0,2,1]] },
+      stucki:         { div:42, k:[[1,0,8],[2,0,4],[-2,1,2],[-1,1,4],[0,1,8],[1,1,4],[2,1,2],[-2,2,1],[-1,2,2],[0,2,4],[1,2,2],[2,2,1]] },
+      jarvis:         { div:48, k:[[1,0,7],[2,0,5],[-2,1,3],[-1,1,5],[0,1,7],[1,1,5],[2,1,3],[-2,2,1],[-1,2,3],[0,2,5],[1,2,3],[2,2,1]] },
+      none:           { div:1,  k:[] }
+    };
+
+    function dither(work, type, strength, serpentine){
+      const { div, k } = KERNELS[type] || KERNELS.floydSteinberg;
+      const out = new Uint8Array(W * H);
+      for (let y = 0; y < H; y++){
+        const dir = (serpentine && (y & 1)) ? -1 : 1;
+        for (let xi = 0; xi < W; xi++){
+          const x = dir > 0 ? xi : W - 1 - xi;
+          const p = y * W + x, j = p * 3;
+          // Kẹp giá trị đọc vào 0..255 (sai số vẫn giữ dạng số thực, không làm tròn)
+          const r = Math.min(255, Math.max(0, work[j]));
+          const g = Math.min(255, Math.max(0, work[j+1]));
+          const b = Math.min(255, Math.max(0, work[j+2]));
+          const ci = nearestIndex(r | 0, g | 0, b | 0);
+          out[p] = ci;
+          if (!k.length) continue;
+          const c = palRgb[ci];
+          const er = (r - c.r) * strength / div;
+          const eg = (g - c.g) * strength / div;
+          const eb = (b - c.b) * strength / div;
+          for (let n = 0; n < k.length; n++){
+            const nx = x + k[n][0] * dir, ny = y + k[n][1];
+            if (nx < 0 || nx >= W || ny >= H) continue;
+            const q = (ny * W + nx) * 3, w = k[n][2];
+            work[q] += er * w; work[q+1] += eg * w; work[q+2] += eb * w;
           }
         }
       }
       return out;
     }
 
-    function pack4bpp_fromIndex(idx8, width, height){
-      const out = new Uint8Array(Math.ceil((width*height)/2));
-      let oi=0;
-      for (let i=0;i<idx8.length;i+=2){
-        const hi = indexToNibble(idx8[i]) & 0x0F;
-        const lo = (i+1<idx8.length) ? (indexToNibble(idx8[i+1]) & 0x0F) : hi;
-        out[oi++] = (hi<<4) | lo;
+    /* ---------------- Preview ---------------- */
+    function drawIndexMap(map){
+      const useReal = document.getElementById('previewReal').checked;
+      const cols = COLORS.map(c => hexToRgb(useReal ? palette[c] : IDEAL_PALETTE[c]));
+      const ctx = document.getElementById('canvas').getContext('2d');
+      const img = ctx.createImageData(W, H);
+      const d = img.data;
+      for (let p = 0, i = 0; p < map.length; p++, i += 4){
+        const c = cols[map[p]];
+        d[i] = c.r; d[i+1] = c.g; d[i+2] = c.b; d[i+3] = 255;
+      }
+      ctx.putImageData(img, 0, 0);
+    }
+
+    /* ---------------- Pipeline ---------------- */
+    function val(id){ return parseFloat(document.getElementById(id).value); }
+
+    function render(){
+      if (!srcImageData) return;
+      const t0 = performance.now();
+      const work = adjustToFloat(srcImageData, val('brightness'), val('contrast'), val('saturation'));
+      indexMap = dither(work, document.getElementById('ditherType').value,
+                        val('ditherStrength'), document.getElementById('serpentine').checked);
+      drawIndexMap(indexMap);
+      log(`Đã xử lý trong ${Math.round(performance.now() - t0)} ms`);
+    }
+
+    let renderTimer = null;
+    function scheduleRender(){
+      clearTimeout(renderTimer);
+      renderTimer = setTimeout(render, 200);
+    }
+
+    /* ---------------- Packing ---------------- */
+    function remapLayout(map, layout){
+      if (layout === 'rowMajor') return map;
+      const out = new Uint8Array(map.length);
+      for (let y = 0; y < H; y++){
+        const row = y * W;
+        for (let x = 0; x < W; x++) out[row + (W - 1 - x)] = map[row + x];
       }
       return out;
     }
-
-    function quantizeSixColorIndex8(imageData){
-      const {data,width,height}=imageData;
-      const out=new Uint8Array(width*height);
-      for (let y=0;y<height;y++){
-        for (let x=0;x<width;x++){
-          const i=(y*width+x)*4;
-          out[y*width+x] = nearestPaletteIndex(data[i],data[i+1],data[i+2]);
-        }
+    function pack4bpp(map){
+      const nib = COLORS.map(c => NIBBLE[c]);
+      const out = new Uint8Array(map.length / 2);
+      for (let i = 0, o = 0; i < map.length; i += 2, o++){
+        out[o] = (nib[map[i]] << 4) | nib[map[i+1]];
       }
       return out;
     }
+    function exportPacked(map){
+      return pack4bpp(remapLayout(map, BIN_EXPORT_LAYOUT));
+    }
+    function saveBlob(blob, name){
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = name; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
 
-    /**
-     * processImageData for sixColor -> return:
-     *  - index4_bin (Uint8Array) when forBIN=true
-     *  - C-hex string when forBIN=false (for debug / .c)
-     */
-    function processSixColorForExport(imageData, layout, forBIN){
-      // Dither & contrast đã áp dụng trên canvas rồi → chỉ lượng tử + pack
-      const {width:W, height:H} = imageData;
-      const idx8 = quantizeSixColorIndex8(imageData);
-      const idx8Mapped = remapLayoutIndex8(idx8, W, H, layout);
-      const packed4bpp = pack4bpp_fromIndex(idx8Mapped, W, H);
-
-      if (forBIN) return packed4bpp;
-
-      // Tạo chuỗi C-hex (nặng ~6MB)
-      const BYTES_PER_ROW = Math.ceil(W/2);
-      let header = `// sixColor, 4bpp, ${W}x${H}, bytes/row=${BYTES_PER_ROW}, layout=${layout}\n`;
-      header += `// nibble map: Yellow=${INDEX_TO_NIBBLE.Yellow}, Green=${INDEX_TO_NIBBLE.Green}, Blue=${INDEX_TO_NIBBLE.Blue}, Red=${INDEX_TO_NIBBLE.Red}, Black=${INDEX_TO_NIBBLE.Black}, White=${INDEX_TO_NIBBLE.White}\n`;
-      let out = header + 'const unsigned char gImage[] = {\n';
-      for (let i=0;i<packed4bpp.length;i++){
-        out += '0x' + packed4bpp[i].toString(16).padStart(2,'0');
-        if (i < packed4bpp.length-1) out += ', ';
-        if ((i+1)%16===0) out += '\n';
+    /* ---------------- Downloads ---------------- */
+    function requireImage(){
+      if (!indexMap){ log('Chưa có ảnh — hãy Upload Image trước.'); return false; }
+      return true;
+    }
+    function downloadBin(){
+      if (!requireImage()) return;
+      const packed = exportPacked(indexMap);
+      saveBlob(new Blob([packed], { type:'application/octet-stream' }), `image_${W}x${H}_4bpp.bin`);
+      log(`Đã xuất .bin: ${packed.length} bytes`);
+    }
+    function downloadCArray(){
+      if (!requireImage()) return;
+      const packed = exportPacked(indexMap);
+      let out = `// sixColor, 4bpp, ${W}x${H}, bytes/row=${W/2}, layout=${BIN_EXPORT_LAYOUT}\n`;
+      out += `// nibble map: ` + COLORS.map(c => `${LABEL[c]}=${NIBBLE[c]}`).join(', ') + '\n';
+      out += 'const unsigned char gImage[] = {\n';
+      const parts = [];
+      for (let i = 0; i < packed.length; i++){
+        parts.push('0x' + packed[i].toString(16).padStart(2, '0') + ((i + 1) % 16 === 0 ? ',\n' : ', '));
       }
-      out += '\n};\n';
-      return out;
+      out += parts.join('').replace(/,\s*$/, '') + '\n};\n';
+      saveBlob(new Blob([out], { type:'text/plain' }), 'image_data_array.c');
+    }
+
+    // 6 dải ngang (trên → dưới): Black, White, Yellow, Red, Blue, Green
+    function downloadCalibration(){
+      const map = new Uint8Array(W * H);
+      const band = Math.ceil(H / COLORS.length);
+      for (let y = 0; y < H; y++) map.fill(Math.min(COLORS.length - 1, Math.floor(y / band)), y * W, (y + 1) * W);
+      indexMap = map;
+      drawIndexMap(map);
+      const packed = exportPacked(map);
+      saveBlob(new Blob([packed], { type:'application/octet-stream' }), 'calibration_6colors.bin');
+      log('Đã xuất calibration_6colors.bin — dải từ trên xuống: ' + COLORS.map(c => LABEL[c]).join(', '));
+    }
+
+    /* ---------------- Palette UI ---------------- */
+    function buildPaletteUI(){
+      const box = document.getElementById('palette');
+      box.innerHTML = '';
+      for (const c of COLORS){
+        const lab = document.createElement('label');
+        const inp = document.createElement('input');
+        inp.type = 'color'; inp.value = palette[c]; inp.dataset.color = c;
+        inp.addEventListener('input', () => {
+          palette[c] = inp.value; savePalette(); rebuildPalette(); scheduleRender();
+        });
+        lab.appendChild(inp);
+        lab.appendChild(document.createTextNode(LABEL[c]));
+        box.appendChild(lab);
+      }
+    }
+    function setPalette(p){
+      palette = { ...p }; savePalette(); rebuildPalette(); buildPaletteUI(); scheduleRender();
     }
 
     /* ---------------- UI Wiring ---------------- */
-    document.getElementById('upload').addEventListener('change', handleFileUpload);
-    document.getElementById('ditherStrength').addEventListener('input', updateImage);
-    document.getElementById('contrast').addEventListener('input', updateImage);
-    document.getElementById('ditherMode').addEventListener('change', updateImage);
-    document.getElementById('ditherType').addEventListener('change', updateImage);
+    const ADJUST_DEFAULTS = { brightness:10, contrast:1.15, saturation:1.3, ditherStrength:0.9 };
+    function syncOutputs(){
+      for (const id of Object.keys(ADJUST_DEFAULTS)){
+        const el = document.getElementById(id);
+        document.querySelector(`output[for="${id}"]`).textContent = el.value;
+      }
+    }
+    for (const id of Object.keys(ADJUST_DEFAULTS)){
+      document.getElementById(id).addEventListener('input', () => { syncOutputs(); scheduleRender(); });
+    }
+    document.getElementById('resetAdjust').addEventListener('click', () => {
+      for (const [id, v] of Object.entries(ADJUST_DEFAULTS)) document.getElementById(id).value = v;
+      syncOutputs(); scheduleRender();
+    });
+    document.getElementById('ditherType').addEventListener('change', scheduleRender);
+    document.getElementById('serpentine').addEventListener('change', scheduleRender);
+    document.getElementById('previewReal').addEventListener('change', () => { if (indexMap) drawIndexMap(indexMap); });
+    document.getElementById('paletteDefault').addEventListener('click', () => setPalette(DEFAULT_PALETTE));
+    document.getElementById('paletteIdeal').addEventListener('click', () => setPalette(IDEAL_PALETTE));
+    document.getElementById('downloadCalib').addEventListener('click', downloadCalibration);
 
-    document.getElementById('downloadBin').addEventListener('click', downloadBinPacked4bpp);
+    document.getElementById('upload').addEventListener('change', handleFileUpload);
+    document.getElementById('downloadBin').addEventListener('click', downloadBin);
     document.getElementById('downloadC').addEventListener('click', downloadCArray);
     document.getElementById('sendToESP32').addEventListener('click', sendToESP32);
     document.getElementById('switchToRealTime').addEventListener('click', switchToRealTime);
@@ -357,161 +432,81 @@
       document.querySelector('.back-to-top').style.display = window.scrollY > 300 ? 'block' : 'none';
     });
 
-    let currentImageData = null;
-
     function handleFileUpload(ev){
       const file = ev.target.files[0];
       ev.target.value = '';
+      if (!file) return;
       const reader = new FileReader();
       reader.onload = e => {
         const img = new Image();
         img.onload = () => {
-          const canvas = document.getElementById('canvas');
-          const ctx = canvas.getContext('2d');
-
-          // Canvas đã là 1200x1600
-          const W = canvas.width, H = canvas.height;
-
-          // cover + crop
-          const scale = Math.max(W/img.width, H/img.height);
-          const sw = W/scale, sh = H/scale;
-          const sx = (img.width - sw)/2, sy = (img.height - sh)/2;
-
-          ctx.clearRect(0,0,W,H);
+          // cover + crop vào 1200x1600 trên canvas tạm (không đụng canvas preview)
+          const off = document.createElement('canvas');
+          off.width = W; off.height = H;
+          const ctx = off.getContext('2d');
+          ctx.imageSmoothingQuality = 'high';
+          const scale = Math.max(W / img.width, H / img.height);
+          const sw = W / scale, sh = H / scale;
+          const sx = (img.width - sw) / 2, sy = (img.height - sh) / 2;
+          ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
           ctx.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
-
-          currentImageData = ctx.getImageData(0,0,W,H);
-          updateImage();
+          srcImageData = ctx.getImageData(0, 0, W, H);
+          log(`Đã tải ảnh ${img.width}x${img.height} → crop ${W}x${H}`);
+          render();
         };
         img.src = e.target.result;
       };
       reader.readAsDataURL(file);
     }
 
-    function updateImage(){
-      if (!currentImageData) return;
-      const canvas = document.getElementById('canvas');
-      const ctx = canvas.getContext('2d');
-      const img = new ImageData(new Uint8ClampedArray(currentImageData.data), currentImageData.width, currentImageData.height);
+    rebuildPalette();
+    buildPaletteUI();
+    syncOutputs();
 
-      const factor = parseFloat(document.getElementById('contrast').value);
-      // contrast
-      const d=img.data;
-      for (let i=0;i<d.length;i+=4){
-        d[i]   = Math.min(255, Math.max(0, (d[i]  -128)*factor +128));
-        d[i+1] = Math.min(255, Math.max(0, (d[i+1]-128)*factor +128));
-        d[i+2] = Math.min(255, Math.max(0, (d[i+2]-128)*factor +128));
-      }
-
-      // dither theo mode
-      const dtype = document.getElementById('ditherType').value;
-      const s = parseFloat(document.getElementById('ditherStrength').value);
-      if (dtype === 'floydSteinberg')      floydSteinbergDither(img, s);
-      else if (dtype === 'atkinson')       atkinsonDither(img, s);
-      else if (dtype === 'stucki')         stuckiDither(img, s);
-      else if (dtype === 'jarvis')         jarvisDither(img, s);
-
-      ctx.putImageData(img, 0, 0);
-      currentImageData = img;
-    }
-
-    /* ---------------- Downloads ---------------- */
-    function downloadBinPacked4bpp(){
-      const mode = document.getElementById('ditherMode').value;
-      if (mode !== 'sixColor') {
-        alert('BIN 4bpp dành cho Six Colors. Hãy chọn "Six Colors".');
-        return;
-      }
-      const canvas = document.getElementById('canvas');
-      const ctx = canvas.getContext('2d');
-      const imageData = ctx.getImageData(0,0,canvas.width,canvas.height);
-
-      const packed = processSixColorForExport(imageData, BIN_EXPORT_LAYOUT, true);
-      const blob = new Blob([packed], { type:'application/octet-stream' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url; a.download = `image_${canvas.width}x${canvas.height}_4bpp.bin`;
-      a.click();
-      URL.revokeObjectURL(url);
-    }
-
-    function downloadCArray(){
-      const mode = document.getElementById('ditherMode').value;
-      if (mode !== 'sixColor') {
-        alert('C-array 4bpp dành cho Six Colors. Hãy chọn "Six Colors".');
-        return;
-      }
-      const canvas = document.getElementById('canvas');
-      const ctx = canvas.getContext('2d');
-      const imageData = ctx.getImageData(0,0,canvas.width,canvas.height);
-
-      const cText = processSixColorForExport(imageData, BIN_EXPORT_LAYOUT, false);
-      const blob = new Blob([cText], { type:'text/plain' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url; a.download = 'image_data_array.c';
-      a.click();
-      URL.revokeObjectURL(url);
-    }
-
-    /* ---------------- ESP32 Controls (unchanged stubs) ---------------- */
+    /* ---------------- ESP32 Controls (firmware gốc NeoFrame AP mode) ---------------- */
     async function sendToESP32(){
-      const canvas=document.getElementById('canvas');
-      const ctx=canvas.getContext('2d');
-      const imageData=ctx.getImageData(0,0,canvas.width,canvas.height);
-
-      // Nếu firmware của bạn nhận 4bpp .bin, tốt nhất upload file .bin trực tiếp (như UI đã cho).
-      // Dưới đây minh hoạ gửi controller8 + columnFlip (tuỳ firmware của bạn).
-      const packedController = (function(){
-        // tạo index8 + columnFlip + map sang controller 1B/px
-        const idx8 = quantizeSixColorIndex8(imageData);
-        // columnFlip như code cũ nếu cần (ở đây giữ rowMajorXFlip không dùng)
-        const map = idx8; // tuỳ bạn đổi nếu firmware cần
-        const out = new Uint8Array(map.length);
-        for (let i=0;i<map.length;i++) out[i] = rgbPalette[map[i]].value & 0xFF;
-        return out;
-      })();
+      if (!requireImage()) return;
+      // Firmware gốc nhận 1 byte/pixel theo mã controller
+      const vals = COLORS.map(c => CONTROLLER8[c]);
+      const packedController = new Uint8Array(indexMap.length);
+      for (let i = 0; i < indexMap.length; i++) packedController[i] = vals[indexMap[i]];
 
       const esp32IP = (document.getElementById('esp32-ip').value.trim() || '192.168.4.1');
-      if (!esp32IP){ alert('Please enter ESP32 IP'); return; }
-
       const CHUNK_SIZE = 384000;
       const DELAY_TIME = 1000;
 
       try{
-        const total = Math.ceil(packedController.length/CHUNK_SIZE);
-        for (let i=0;i<total;i++){
-          const chunk = packedController.slice(i*CHUNK_SIZE,(i+1)*CHUNK_SIZE);
+        const total = Math.ceil(packedController.length / CHUNK_SIZE);
+        for (let i = 0; i < total; i++){
+          const chunk = packedController.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
           const form = new FormData();
-          form.append('data', new Blob([chunk],{type:'application/octet-stream'}), 'image_data.bin');
+          form.append('data', new Blob([chunk], { type:'application/octet-stream' }), 'image_data.bin');
           const res = await fetch(`http://${esp32IP}/upload`, { method:'POST', body:form, mode:'cors' });
           if (!res.ok) throw new Error(`Error: ${res.statusText}`);
           const txt = await res.text();
           console.log('Server response:', txt);
-          if (txt.includes("文件上传成功")) { alert('Image uploaded to ESP32 successfully.'); break; }
-          await new Promise(r=>setTimeout(r, DELAY_TIME));
+          if (txt.includes("文件上传成功")) { log('Image uploaded to ESP32 successfully.'); break; }
+          await new Promise(r => setTimeout(r, DELAY_TIME));
         }
-      }catch(e){ console.error(e); alert('Unable to send data to ESP32 via Wi-Fi'); }
+      }catch(e){ console.error(e); log('Unable to send data to ESP32 via Wi-Fi'); }
     }
 
     async function switchToRealTime(){
-      const esp32IP=(document.getElementById('esp32-ip').value.trim() || '192.168.4.1');
-      if (!esp32IP){ alert('Please enter the IP address of ESP32 first'); return; }
+      const esp32IP = (document.getElementById('esp32-ip').value.trim() || '192.168.4.1');
       try{
         const res = await fetch(`http://${esp32IP}/switchToRealTime`, { method:'POST', mode:'cors' });
         if (!res.ok) throw new Error(`Error: ${res.statusText}`);
-        const t=await res.text(); if (t.includes("切换到实时模式成功")) alert('Switched to real-time mode');
-      }catch(e){ console.error(e); alert('Failed to switch to real-time mode'); }
+        const t = await res.text(); if (t.includes("切换到实时模式成功")) log('Switched to real-time mode');
+      }catch(e){ console.error(e); log('Failed to switch to real-time mode'); }
     }
 
     async function switchToSlideShow(){
-      const esp32IP=(document.getElementById('esp32-ip').value.trim() || '192.168.4.1');
-      if (!esp32IP){ alert('Please enter the ESP32 IP address first'); return; }
+      const esp32IP = (document.getElementById('esp32-ip').value.trim() || '192.168.4.1');
       try{
         const res = await fetch(`http://${esp32IP}/switchToSlideShow`, { method:'POST', mode:'cors' });
         if (!res.ok) throw new Error(`Error: ${res.statusText}`);
-        const t=await res.text(); if (t.includes("切换到轮播模式成功")) alert('Switched to slideshow mode');
-      }catch(e){ console.error(e); alert('Failed to switch to slideshow mode'); }
+        const t = await res.text(); if (t.includes("切换到轮播模式成功")) log('Switched to slideshow mode');
+      }catch(e){ console.error(e); log('Failed to switch to slideshow mode'); }
     }
   </script>
 </body>

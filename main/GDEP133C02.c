@@ -89,12 +89,14 @@ void setPinCs(unsigned char csNumber, unsigned int setLevel){
 }
 void checkBusyHigh(void)// If BUSYN=0 then waiting
 {
-	while(!(getGpioLevel(EPD_BUSY)));
+	// Yield while waiting: a full Spectra 6 refresh takes ~20s and a bare
+	// spin starves IDLE0, tripping the task watchdog.
+	while(!(getGpioLevel(EPD_BUSY))) vTaskDelay(1);
 }
 
 void checkBusyLow(void)// If BUSYN=1 then waiting
 {
-	while(getGpioLevel(EPD_BUSY));
+	while(getGpioLevel(EPD_BUSY)) vTaskDelay(1);
 }
 //====================================================================
 

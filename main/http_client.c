@@ -3,6 +3,7 @@
 #include "string.h"
 #include "stdlib.h"
 #include "cJSON.h"
+#include "esp_crt_bundle.h"
 
 static const char *TAG = "HTTP_CLIENT";
 
@@ -52,6 +53,7 @@ esp_err_t http_get_request(const char* url)
     
     esp_http_client_config_t config = {
         .url = url,
+        .crt_bundle_attach = esp_crt_bundle_attach,
         .event_handler = http_event_handler,
         .buffer_size = HTTP_CLIENT_MAX_HTTP_RECV_BUFFER,
         .buffer_size_tx = HTTP_CLIENT_MAX_HTTP_OUTPUT_BUFFER,
@@ -82,6 +84,7 @@ esp_err_t http_post_request(const char* url, const char* data)
     
     esp_http_client_config_t config = {
         .url = url,
+        .crt_bundle_attach = esp_crt_bundle_attach,
         .event_handler = http_event_handler,
         .method = HTTP_METHOD_POST,
         .buffer_size = HTTP_CLIENT_MAX_HTTP_RECV_BUFFER,
@@ -119,6 +122,7 @@ esp_err_t http_download_image(const char* url, char* buffer, size_t buffer_size)
     
     esp_http_client_config_t config = {
         .url = url,
+        .crt_bundle_attach = esp_crt_bundle_attach,
         .event_handler = http_event_handler,
         .buffer_size = HTTP_CLIENT_MAX_HTTP_RECV_BUFFER,
     };
@@ -174,7 +178,8 @@ esp_err_t http_get_json(const char* url, char* out_json, size_t out_size)
     esp_err_t http_event_handler_json(esp_http_client_event_t *evt) {
         switch (evt->event_id) {
             case HTTP_EVENT_ON_DATA:
-                if (!esp_http_client_is_chunked_response(evt->client) && json_buffer && json_data_len < json_buffer_size - 1) {
+                // ON_DATA delivers de-chunked body bytes, so chunked responses are copied too
+                if (json_buffer && json_data_len < json_buffer_size - 1) {
                     size_t copy_len = evt->data_len;
                     if (json_data_len + copy_len >= json_buffer_size) {
                         copy_len = json_buffer_size - json_data_len - 1;
@@ -196,13 +201,11 @@ esp_err_t http_get_json(const char* url, char* out_json, size_t out_size)
     
     esp_http_client_config_t config = {
         .url = url,
+        .crt_bundle_attach = esp_crt_bundle_attach,
         .event_handler = http_event_handler_json,
         .buffer_size = HTTP_CLIENT_MAX_HTTP_RECV_BUFFER,
         .buffer_size_tx = HTTP_CLIENT_MAX_HTTP_OUTPUT_BUFFER,
         .timeout_ms = 10000,
-        .crt_bundle_attach = NULL,
-        .cert_pem = NULL,
-        .skip_cert_common_name_check = true,
     };
     
     esp_http_client_handle_t client = esp_http_client_init(&config);
@@ -317,7 +320,8 @@ esp_err_t http_download_binary(const char* url, uint8_t* buffer, size_t max_len,
     esp_err_t http_event_handler_binary(esp_http_client_event_t *evt) {
         switch (evt->event_id) {
             case HTTP_EVENT_ON_DATA:
-                if (!esp_http_client_is_chunked_response(evt->client) && binary_buffer && binary_data_len < binary_buffer_size) {
+                // ON_DATA delivers de-chunked body bytes, so chunked responses are copied too
+                if (binary_buffer && binary_data_len < binary_buffer_size) {
                     size_t copy_len = evt->data_len;
                     if (binary_data_len + copy_len > binary_buffer_size) {
                         copy_len = binary_buffer_size - binary_data_len;
@@ -334,12 +338,10 @@ esp_err_t http_download_binary(const char* url, uint8_t* buffer, size_t max_len,
     
     esp_http_client_config_t config = {
         .url = url,
+        .crt_bundle_attach = esp_crt_bundle_attach,
         .event_handler = http_event_handler_binary,
-        .buffer_size = HTTP_CLIENT_MAX_HTTP_RECV_BUFFER,
+        .buffer_size = HTTP_CLIENT_BINARY_RECV_BUFFER,
         .timeout_ms = 20000,
-        .crt_bundle_attach = NULL,
-        .cert_pem = NULL,
-        .skip_cert_common_name_check = true,
     };
     
     esp_http_client_handle_t client = esp_http_client_init(&config);
