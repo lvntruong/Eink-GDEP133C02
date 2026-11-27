@@ -106,6 +106,21 @@ function draw_text($im, float $size, int $x, int $y, int $color, string $font, s
     imagettftext($im, $size, 0, $x, $y, -$color, $font, $text);
 }
 
+/** Draw consecutive text runs [[text, color], ...] on one baseline; returns the end x. */
+function draw_runs($im, float $size, int $x, int $y, string $font, array $runs): int
+{
+    foreach ($runs as [$text, $color]) {
+        draw_text($im, $size, $x, $y, $color, $font, $text);
+        $x += text_width($size, $font, $text);
+    }
+    return $x;
+}
+
+function runs_width(float $size, string $font, array $runs): int
+{
+    return text_width($size, $font, implode('', array_column($runs, 0)));
+}
+
 /** Simple weather glyph drawn with pure panel colors, centered at ($cx,$cy), size ~2r. */
 function draw_weather_icon($im, string $icon, int $cx, int $cy, int $r): void
 {
@@ -188,6 +203,9 @@ function render_band(int $ts, ?array $weather, array $customSolar, array $custom
     $white = pen($im, 'white');
     $black = pen($im, 'black');
     $red = pen($im, 'red');
+    $blue = pen($im, 'blue');
+    $green = pen($im, 'green');
+    $yellow = pen($im, 'yellow');
     imagefilledrectangle($im, 0, 0, $W - 1, $H - 1, $white);
     imagefilledrectangle($im, 0, 0, $W - 1, 5, $black);           // separator from photo
 
@@ -195,40 +213,48 @@ function render_band(int $ts, ?array $weather, array $customSolar, array $custom
     $lunar = solar_to_lunar($d, $m, $y);
     $hol = holidays_for($d, $m, $y, $lunar, $customSolar, $customLunar);
     $isRed = $wd === 0 || $hol['off'];
-    $tk = tiet_khi($lunar['jd']);
 
     // Column 1: big date
     $c1 = 150;
     draw_text($im, 150, $c1, 205, $isRed ? $red : $black, FONT_XBOLD, (string)$d, 'center');
-    draw_text($im, 24, $c1, 270, $black, FONT_BOLD, sprintf('THÁNG %d · %d', $m, $y), 'center');
+    $monthText = sprintf('THÁNG %d · %d', $m, $y);
+    $mw = text_width(22, FONT_BOLD, $monthText);
+    imagefilledrectangle($im, $c1 - intdiv($mw, 2) - 14, 238, $c1 + intdiv($mw, 2) + 14, 280, $isRed ? $red : $blue);
+    draw_text($im, 22, $c1, 268, $white, FONT_BOLD, $monthText, 'center');
     imagefilledrectangle($im, 300, 40, 302, $H - 30, $black);
 
     // Column 2: weekday, lunar, can-chi, events
     $x2 = 330;
     $col2W = 470;
-    draw_text($im, 42, $x2, 82, $wd === 0 ? $red : $black, FONT_BOLD, WEEKDAYS[$wd]);
+    // Time of this render (the panel only changes on the next refresh), big on the right
+    $time = date('H:i', $ts);
+    $timeW = text_width(64, FONT_XBOLD, $time);
+    draw_text($im, 64, $x2 + $col2W, 86, $black, FONT_XBOLD, $time, 'right');
+    $wdText = WEEKDAYS[$wd];
+    draw_text($im, fit_size(36, 26, FONT_BOLD, $wdText, $col2W - $timeW - 16), $x2, 80,
+              $wd === 0 ? $red : $blue, FONT_BOLD, $wdText);
 
     $ld = $lunar['day'];
     $lunarDay = $ld === 1 ? 'Mùng 1' : ($ld === 15 ? 'Rằm' : ($ld <= 10 ? "Mùng $ld" : (string)$ld));
     $lunarText = sprintf('Âm lịch: %s tháng %d%s', $lunarDay, $lunar['month'], $lunar['leap'] ? ' (nhuận)' : '');
-    $special = $ld === 1 || $ld === 15;
-    draw_text($im, fit_size(30, 20, FONT_BOLD, $lunarText, $col2W), $x2, 135,
-              $special ? $red : $black, FONT_BOLD, $lunarText);
+    $lsize = fit_size(30, 20, FONT_BOLD, $lunarText, $col2W - 16);
+    if ($ld === 1 || $ld === 15) {                                  // Mùng 1 / Rằm: yellow highlight
+        imagefilledrectangle($im, $x2 - 8, 109, $x2 + text_width($lsize, FONT_BOLD, $lunarText) + 8, 154, $yellow);
+    }
+    draw_text($im, $lsize, $x2, 143, $red, FONT_BOLD, $lunarText);
 
     $canChi = sprintf('Năm %s · Tháng %s · Ngày %s', can_chi_year($lunar['year']),
                       can_chi_month($lunar['month'], $lunar['year']), can_chi_day($lunar['jd']));
-    draw_text($im, fit_size(19, 13, FONT_REG, $canChi, $col2W), $x2, 180, $black, FONT_REG, $canChi);
+    draw_text($im, fit_size(20, 14, FONT_BOLD, $canChi, $col2W), $x2, 192, $black, FONT_BOLD, $canChi);
 
-    $gio = 'Giờ hoàng đạo: ' . implode(', ', gio_hoang_dao($lunar['jd']));
-    draw_text($im, fit_size(19, 13, FONT_REG, $gio, $col2W), $x2, 218, $black, FONT_REG, $gio);
+    $gioRuns = [['Giờ hoàng đạo: ', $green], [implode(', ', gio_hoang_dao($lunar['jd'])), $black]];
+    $gsize = 20;
+    while ($gsize > 14 && runs_width($gsize, FONT_BOLD, $gioRuns) > $col2W) $gsize--;
+    draw_runs($im, $gsize, $x2, 236, FONT_BOLD, $gioRuns);
 
     if ($hol['names']) {
         $event = implode(' · ', $hol['names']);
-        draw_text($im, fit_size(24, 15, FONT_BOLD, $event, $col2W), $x2, 275, $red, FONT_BOLD, $event);
-    } else {
-        $tkText = ($tk['starts_today'] ? 'Hôm nay bắt đầu tiết ' : 'Tiết ') . $tk['name'];
-        draw_text($im, fit_size(22, 15, FONT_BOLD, $tkText, $col2W), $x2, 275,
-                  $tk['starts_today'] ? $red : $black, FONT_BOLD, $tkText);
+        draw_text($im, fit_size(24, 15, FONT_BOLD, $event, $col2W), $x2, 284, $red, FONT_BOLD, $event);
     }
     imagefilledrectangle($im, 830, 40, 832, $H - 30, $black);
 
@@ -251,11 +277,14 @@ function render_band(int $ts, ?array $weather, array $customSolar, array $custom
             $dts = strtotime($day['date'] . ' 12:00');
             $isToday = $day['date'] === $today;
             $label = $isToday ? 'Nay' : $short[(int)date('w', $dts)] . ' ' . date('j', $dts);
-            $font = $isToday ? FONT_BOLD : FONT_REG;
-            draw_text($im, 16, $x3, $y, (int)date('w', $dts) === 0 ? $red : $black, $font, $label);
+            $isSun = (int)date('w', $dts) === 0;
+            $font = FONT_BOLD;
+            if ($isToday) imagefilledrectangle($im, $x3 - 6, $y - 20, $col3R + 4, $y + 6, $yellow);
+            draw_text($im, 16, $x3, $y, $isSun ? $red : $black, $font, $label);
             draw_weather_icon($im, $day['icon'], $x3 + 92, $y - 7, 13);
-            draw_text($im, 16, $x3 + 124, $y, $black, $font, sprintf('%d–%d°', round($day['min']), round($day['max'])));
-            draw_text($im, 16, $col3R, $y, pen($im, 'blue'), $font, $day['rain'] . '%', 'right');
+            draw_runs($im, 16, $x3 + 124, $y, FONT_BOLD, [
+                [round($day['min']) . '°', $blue], [' – ', $black], [round($day['max']) . '°', $red]]);
+            draw_text($im, 16, $col3R, $y, $blue, $font, $day['rain'] . '%', 'right');
             $y += 26;
         }
     } else {

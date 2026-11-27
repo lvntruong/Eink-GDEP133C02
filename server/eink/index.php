@@ -26,6 +26,9 @@ $SERVER_STATE = [
     .container { background:#16213e; border-radius:12px; padding:15px; box-shadow:0 10px 20px rgba(0,0,0,.3); max-width:680px; width:100%; box-sizing:border-box; }
     .file-upload-container { position:sticky; top:10px; z-index:100; background:#16213e; padding:10px 0; border-radius:8px; text-align:center; }
     label.file-label { display:inline-block; padding:12px 24px; background:#00adb5; color:#fff; border-radius:8px; cursor:pointer; font-weight:bold; transition:background-color .3s, transform .2s; font-size:1.1em; }
+    .drop-overlay { display:none; position:fixed; inset:0; z-index:1000; background:rgba(0,173,181,.25); border:4px dashed #00adb5; pointer-events:none;
+                    align-items:center; justify-content:center; font-size:1.6em; font-weight:bold; color:#fff; text-shadow:0 2px 8px rgba(0,0,0,.6); }
+    body.drop-active .drop-overlay { display:flex; }
     label.file-label:hover { background:#007f91; transform:scale(1.05); }
     input[type="file"] { display:none; }
     select, input[type="range"] { width:100%; padding:8px; border-radius:5px; border:none; outline:none; font-size:1em; background:#1f4068; color:#e5e5e5; margin-bottom:10px; }
@@ -73,9 +76,11 @@ $SERVER_STATE = [
   <div class="container">
     <h1>NeoFrame</h1>
 
+    <div class="drop-overlay">Thả ảnh vào đây</div>
     <div class="file-upload-container">
       <label for="upload" class="file-label">Upload Image</label>
       <input type="file" id="upload" accept="image/*">
+      <div class="hint" style="margin:6px 0 0">hoặc kéo thả ảnh vào trang · dán ảnh bằng Ctrl/⌘+V</div>
     </div>
 
     <div class="controls-group" style="display:none;">
@@ -612,25 +617,65 @@ $SERVER_STATE = [
       });
     })();
 
+    function loadImageFile(file){
+      if (!file) return;
+      if (file.type && !file.type.startsWith('image/')) { log(`"${file.name}" không phải file ảnh.`); return; }
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        srcImg = img;
+        crop.z = 1; crop.cx = 0.5; crop.cy = 0.5;
+        document.getElementById('canvas').classList.add('croppable');
+        buildSource();
+        log(`Ảnh ${img.width}x${img.height} — kéo trên ảnh để chọn vùng giữ lại`);
+        render();
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        log(`Trình duyệt không đọc được "${file.name || 'ảnh'}" (HEIC? hãy xuất sang JPG/PNG).`);
+      };
+      img.src = url;
+    }
     function handleFileUpload(ev){
       const file = ev.target.files[0];
       ev.target.value = '';
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = e => {
-        const img = new Image();
-        img.onload = () => {
-          srcImg = img;
-          crop.z = 1; crop.cx = 0.5; crop.cy = 0.5;
-          document.getElementById('canvas').classList.add('croppable');
-          buildSource();
-          log(`Ảnh ${img.width}x${img.height} — kéo trên ảnh để chọn vùng giữ lại`);
-          render();
-        };
-        img.src = e.target.result;
-      };
-      reader.readAsDataURL(file);
+      loadImageFile(file);
     }
+
+    // Kéo thả file ảnh vào bất kỳ đâu trên trang, hoặc dán (Ctrl/Cmd+V) ảnh đã copy
+    (function setupDropAndPaste(){
+      const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
+      let depth = 0;
+      window.addEventListener('dragenter', e => {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        if (++depth === 1) document.body.classList.add('drop-active');
+      });
+      window.addEventListener('dragover', e => {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+      });
+      window.addEventListener('dragleave', e => {
+        if (!hasFiles(e)) return;
+        if (--depth <= 0) { depth = 0; document.body.classList.remove('drop-active'); }
+      });
+      window.addEventListener('drop', e => {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        depth = 0; document.body.classList.remove('drop-active');
+        const files = [...e.dataTransfer.files];
+        const img = files.find(f => f.type.startsWith('image/')) || files[0];
+        if (files.length > 1) log(`Đã thả ${files.length} file — dùng "${img.name}".`);
+        loadImageFile(img);
+      });
+      window.addEventListener('paste', e => {
+        const t = e.target;
+        if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+        const item = [...(e.clipboardData?.items || [])].find(i => i.kind === 'file' && i.type.startsWith('image/'));
+        if (item) { e.preventDefault(); loadImageFile(item.getAsFile()); }
+      });
+    })();
 
     rebuildPalette();
     buildPaletteUI();
