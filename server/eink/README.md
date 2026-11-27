@@ -1,27 +1,34 @@
-# Lịch vạn niên cho khung E Ink GDEP133C02
+# Lịch ảnh cho khung E Ink GDEP133C02
 
-`calendar.php` lấy ảnh `.bin` đã dither (xuất từ `eink.html`) và vẽ đè một dải lịch 1200×320 vào phía dưới:
-dương lịch, âm lịch, can chi, giờ hoàng đạo, ngày lễ / tiết khí, thời tiết hiện tại + dự báo 7 ngày (Open-Meteo, không cần key).
-Firmware không cần sửa — thiết bị vẫn chỉ tải một file 960000 byte.
+Khung chỉ tải **một URL duy nhất**: `calendar.php`. Mỗi lần khung vẽ lại, server chọn ảnh tiếp theo trong `img/`
+và vẽ đè dải lịch 1200×320 phía dưới: dương lịch, âm lịch, can chi, giờ hoàng đạo, ngày lễ / tiết khí,
+thời tiết hiện tại + 7 ngày (Open-Meteo). Firmware không cần biết có bao nhiêu ảnh.
+
+Thứ tự chiếu: ảnh mới upload được chiếu trước, sau đó lần lượt các ảnh cũ hơn (mới → cũ), hết thì quay vòng.
 
 ## Cài đặt
-1. Chép cả thư mục `eink/` lên PHP server (cần PHP ≥ 8.0, extension GD có FreeType).
-2. Cho phép ghi vào `eink/cache/` (cache thời tiết 30 phút; nếu không ghi được sẽ dùng thư mục temp của hệ thống).
-3. Sửa `config.php` nếu cần: toạ độ thời tiết, sinh nhật / ngày giỗ gia đình.
+1. Chép cả thư mục `eink/` lên PHP server (PHP ≥ 8.0, GD có FreeType).
+2. Cho PHP quyền ghi: thư mục `eink/` (để ghi `version.json`), `eink/img/`, `eink/cache/`.
+3. Sửa `config.php`:
+   - `PUBLIC_BASE_URL`: URL thư mục này mà khung truy cập được.
+   - **`ADMIN_PASSWORD`**: đặt mật khẩu, nếu để trống thì ai mở được trang cũng upload/xoá được.
+   - Toạ độ thời tiết, sinh nhật / ngày giỗ gia đình.
 
-## Chuẩn bị ảnh
-Trong `eink.html` chọn **Khung ảnh → Chừa dải lịch**: ảnh được crop vào 1200×1280, 320px dưới để trống.
-Xuất `.bin` và upload vào `eink/` (ví dụ `image1.bin`).
+## Dùng
+Mở `index.php` → Upload Image → chỉnh → **Lưu ảnh này lên khung**.
+- Ảnh được dither ngay trên trình duyệt, server chỉ lưu `.bin` (960000 byte) + thumbnail `.jpg` vào `img/`.
+- Mỗi lần upload, `version.json` tăng `current_version` → khung tải lại trong khoảng 30 giây
+  (vẫn giữ khoảng cách tối thiểu 3 phút giữa 2 lần vẽ để bảo vệ màn).
+- "Đổi ảnh sau" ghi `image_change_interval_sec` (≥ 180 giây); xoá ảnh / đổi chu kỳ không tăng version.
 
-## version.json
-Thay URL ảnh bằng URL của calendar.php:
+`version.json` do `index.php` tự ghi, luôn chỉ có một URL:
 ```json
-"images": ["https://nhap.24h.dev/eink/calendar.php?photo=image1.bin"]
+{ "settings": { "image_change_interval_sec": 3600, "current_version": 5 },
+  "images": [ { "url": "https://nhap.24h.dev/eink/calendar.php" } ] }
 ```
-Mỗi lần thiết bị vẽ lại ảnh, nó tải lại URL này nên ngày giờ và thời tiết luôn mới.
-Muốn lịch đổi theo ngày mà không cần đổi ảnh, đặt `image_change_interval_sec` (ví dụ 3600).
 
 ## Xem trước / kiểm tra
-- `calendar.php?photo=image1.bin&format=png`: ảnh PNG mô phỏng màu thật của màn.
-- `&date=2026-02-17`: xem một ngày khác (Tết, Trung thu…).
-- Không có `photo` (hoặc file sai kích thước) → nền trắng, chỉ có lịch.
+- `calendar.php?format=png`: ảnh đang chiếu + lịch, màu mô phỏng màn thật (không làm xoay ảnh).
+- `calendar.php?photo=<tên>.bin&format=png`: một ảnh cụ thể (link ở mỗi ảnh trong thư viện).
+- `&date=2026-02-17`: xem một ngày khác.
+- Header `X-Photo` của mỗi response cho biết ảnh nào vừa được chọn.

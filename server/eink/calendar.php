@@ -4,8 +4,10 @@
  * can-chi, giờ hoàng đạo, holidays, weather) onto a pre-dithered photo .bin
  * and returns a panel-ready 960000-byte .bin for the GDEP133C02 frame.
  *
- *   calendar.php?photo=image1.bin            → .bin for the device
- *   calendar.php?photo=image1.bin&format=png → PNG preview (real panel colors)
+ *   calendar.php                             → .bin for the frame; each call serves the
+ *                                              next photo from img/ (new uploads first)
+ *   calendar.php?format=png                  → PNG preview of the current photo (no rotation)
+ *   calendar.php?photo=X.bin[&format=png]    → a specific photo
  *   &date=2026-02-17                         → render another day (testing)
  *
  * The photo is never re-dithered: the band is drawn with pure panel colors
@@ -16,6 +18,7 @@ require __DIR__ . '/config.php';
 require __DIR__ . '/lib/lunar.php';
 require __DIR__ . '/lib/holidays.php';
 require __DIR__ . '/lib/weather.php';
+require __DIR__ . '/lib/gallery.php';
 
 const PANEL_W = 1200;
 const PANEL_H = 1600;
@@ -45,7 +48,7 @@ const FONT_XBOLD = __DIR__ . '/fonts/BeVietnamPro-ExtraBold.ttf';
 function load_photo_bin(?string $name): string
 {
     if ($name !== null && $name !== '') {
-        $path = PHOTO_DIR . '/' . basename($name);   // basename: no path traversal
+        $path = IMG_DIR . '/' . basename($name);     // basename: no path traversal
         if (substr($path, -4) === '.bin' && is_file($path) && filesize($path) === BIN_SIZE) {
             return file_get_contents($path);
         }
@@ -321,10 +324,13 @@ function bin_to_png($bin)
 $ts = resolve_date();
 $weather = get_weather(WEATHER_LAT, WEATHER_LON, cache_file('weather.json'), WEATHER_CACHE_TTL);
 $band = render_band($ts, $weather, $CUSTOM_SOLAR, $CUSTOM_LUNAR);
-$bin = patch_band(load_photo_bin($_GET['photo'] ?? null), $band);
+$isPng = ($_GET['format'] ?? 'bin') === 'png';
+$photo = $_GET['photo'] ?? gallery_pick(cache_file('rotation.json'), !$isPng);
+$bin = patch_band(load_photo_bin($photo), $band);
 
 header('Cache-Control: no-store');
-if (($_GET['format'] ?? 'bin') === 'png') {
+header('X-Photo: ' . ($photo ?? 'none'));
+if ($isPng) {
     header('Content-Type: image/png');
     $png = bin_to_png($bin);
     imagepng($png);

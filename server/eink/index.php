@@ -1,8 +1,21 @@
+<?php
+require __DIR__ . '/config.php';
+require __DIR__ . '/lib/gallery.php';
+if ($_SERVER['REQUEST_METHOD'] === 'POST') { gallery_handle_post(); exit; }
+header('Cache-Control: no-store');
+$SERVER_STATE = [
+    'images' => gallery_list(),
+    'interval' => gallery_interval(),
+    'version' => gallery_read_version()['settings']['current_version'] ?? null,
+    'needPassword' => ADMIN_PASSWORD !== '',
+    'bandHeight' => BAND_HEIGHT,
+];
+?>
 <!DOCTYPE html>
-<html lang="en">
+<html lang="vi">
 <head>
   <meta charset="UTF-8" />
-  <title>NeoFrame – Image Dithering to Epaper (GDEP133C02)</title>
+  <title>NeoFrame Lịch ảnh</title>
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <link href="https://fonts.googleapis.com/css2?family=Orbitron&display=swap" rel="stylesheet">
   <style>
@@ -34,6 +47,17 @@
     #log { margin-top:15px; padding:10px; background:#1f4068; border-radius:8px; max-height:150px; overflow-y:auto; font-size:.9em; line-height:1.4; }
     .back-to-top { position:fixed; bottom:20px; right:20px; padding:10px 15px; background:#00adb5; color:#fff; border-radius:50%; cursor:pointer; display:none; transition:background-color .3s; }
     .back-to-top:hover { background:#007f91; }
+    .server-box { margin-top:18px; padding:12px; background:#1f4068; border-radius:8px; }
+    .server-box input[type="password"], .server-box input[type="number"] { padding:8px; border-radius:5px; border:none; background:#16213e; color:#e5e5e5; font-size:1em; }
+    .server-box input[type="number"] { width:110px; }
+    #saveToServer { width:100%; margin:10px 0 0; font-size:1.1em; }
+    .gallery { display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; margin-top:10px; }
+    .card { background:#16213e; border-radius:8px; padding:6px; font-size:.8em; display:flex; flex-direction:column; gap:6px; }
+    .card.now { outline:2px solid #00adb5; }
+    .card img, .card .noimg { width:100%; aspect-ratio:3/4; object-fit:cover; border-radius:4px; background:#e8e8e8; }
+    .card .meta { display:flex; justify-content:space-between; align-items:center; gap:4px; }
+    .card a { color:#00adb5; }
+    .card button { padding:4px 10px; font-size:.85em; background:#b21318; }
     @media (max-width: 600px) {
       h1{font-size:2em;} .container{padding:10px;}
       button, label.file-label{padding:10px 15px; font-size:.9em;}
@@ -60,8 +84,8 @@
     <h2>Khung ảnh</h2>
     <div class="controls-group">
       <select id="frameMode">
+        <option value="band" selected>Chừa dải lịch: ảnh 1200×1280, dưới để trống 320px</option>
         <option value="full">Toàn màn hình 1200×1600</option>
-        <option value="band">Chừa dải lịch: ảnh 1200×1280, dưới để trống 320px</option>
       </select>
     </div>
 
@@ -132,12 +156,31 @@
       <button id="switchToSlideShow">Switch To Slideshow Mode</button>
     </div>
 
+    <div class="server-box">
+      <h2 style="margin-top:0">Lưu lên khung</h2>
+      <div class="row" id="pwRow" style="display:none">
+        <label for="adminPw">Mật khẩu</label>
+        <input type="password" id="adminPw" autocomplete="current-password">
+      </div>
+      <button id="saveToServer">Lưu ảnh này lên khung</button>
+      <p class="hint">Khung chỉ tải <code>calendar.php</code>: ảnh mới lưu được chiếu trước (trong khoảng 30 giây, cách lần vẽ trước ít nhất 3 phút), sau đó lần lượt các ảnh cũ hơn rồi quay vòng.</p>
+      <div class="row">
+        <label for="interval">Đổi ảnh sau</label>
+        <input type="number" id="interval" min="180" step="60"> giây
+        <button class="secondary" id="saveInterval">Lưu</button>
+      </div>
+      <h2>Ảnh trên server <span id="galleryCount"></span></h2>
+      <div class="gallery" id="gallery"></div>
+    </div>
+
     <div id="log"></div>
   </div>
 
   <div class="back-to-top" onclick="window.scrollTo({top:0,behavior:'smooth'})">↑</div>
 
   <script>
+    const SERVER = <?= json_encode($SERVER_STATE, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
+
     /* ---------------- Constants ---------------- */
     const W = 1200, H = 1600;
 
@@ -449,7 +492,7 @@
     });
 
     // Chiều cao dải lịch do server (calendar.php) vẽ đè lên — phải khớp BAND_HEIGHT trong config.php
-    const CALENDAR_BAND_H = 320;
+    const CALENDAR_BAND_H = SERVER.bandHeight;
     let srcImg = null;
 
     // cover + crop ảnh gốc vào vùng ảnh (cả màn, hoặc chừa dải lịch phía dưới) trên canvas tạm
@@ -490,6 +533,100 @@
     rebuildPalette();
     buildPaletteUI();
     syncOutputs();
+
+    /* ---------------- Server: lưu ảnh + thư viện ---------------- */
+    const PW_KEY = 'neoframe.adminPw';
+    function serverForm(action){
+      const fd = new FormData();
+      fd.append('action', action);
+      fd.append('password', document.getElementById('adminPw').value);
+      return fd;
+    }
+    async function serverPost(fd){
+      const res = await fetch('index.php', { method:'POST', body:fd });
+      let data;
+      try { data = await res.json(); } catch (e) { throw new Error(`Server trả về lỗi HTTP ${res.status}`); }
+      if (!data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      try { localStorage.setItem(PW_KEY, document.getElementById('adminPw').value); } catch (e) {}
+      applyServerState(data);
+      return data;
+    }
+    function fmtTime(t){
+      const d = new Date(t * 1000);
+      const p = n => String(n).padStart(2, '0');
+      return `${p(d.getDate())}/${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}`;
+    }
+    function applyServerState(st){
+      if (st.interval) document.getElementById('interval').value = st.interval;
+      if (!st.images) return;
+      const box = document.getElementById('gallery');
+      box.innerHTML = '';
+      document.getElementById('galleryCount').textContent = `(${st.images.length})`;
+      if (!st.images.length) box.innerHTML = '<p class="hint">Chưa có ảnh nào — khung đang hiện lịch trên nền trắng.</p>';
+      st.images.forEach((im, i) => {
+        const card = document.createElement('div');
+        card.className = 'card' + (i === 0 ? ' now' : '');
+        const stem = im.name.replace(/\.bin$/, '');
+        const pic = im.thumb ? document.createElement('img') : document.createElement('div');
+        if (im.thumb) { pic.src = `img/${stem}.jpg`; pic.loading = 'lazy'; pic.alt = im.name; } else pic.className = 'noimg';
+        const meta = document.createElement('div');
+        meta.className = 'meta';
+        const link = document.createElement('a');
+        link.href = `calendar.php?photo=${encodeURIComponent(im.name)}&format=png`;
+        link.target = '_blank';
+        link.textContent = fmtTime(im.time) + (i === 0 ? ' · mới nhất' : '');
+        const del = document.createElement('button');
+        del.textContent = 'Xoá';
+        del.addEventListener('click', async () => {
+          if (!confirm('Xoá ảnh này khỏi khung?')) return;
+          const fd = serverForm('delete'); fd.append('name', im.name);
+          try { await serverPost(fd); log('Đã xoá ' + im.name); } catch (e) { log('Lỗi: ' + e.message); }
+        });
+        meta.append(link, del);
+        card.append(pic, meta);
+        box.appendChild(card);
+      });
+    }
+    function makeThumb(){
+      // ảnh đã dither (màu thật) thu nhỏ 300x400 làm thumbnail
+      const t = document.createElement('canvas');
+      t.width = 300; t.height = 400;
+      const ctx = t.getContext('2d');
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(document.getElementById('canvas'), 0, 0, 300, 400);
+      return new Promise(r => t.toBlob(r, 'image/jpeg', 0.85));
+    }
+    async function saveToServer(){
+      if (!srcImg) { log('Chưa có ảnh — hãy Upload Image trước.'); return; }
+      if (document.getElementById('frameMode').value !== 'band'
+          && !confirm('Ảnh đang ở chế độ toàn màn hình, dải lịch sẽ che 320px dưới cùng. Vẫn lưu?')) return;
+      clearTimeout(renderTimer);
+      render();                                  // đảm bảo .bin khớp đúng các thanh chỉnh hiện tại
+      const btn = document.getElementById('saveToServer');
+      btn.disabled = true; btn.textContent = 'Đang lưu…';
+      try {
+        const fd = serverForm('upload');
+        fd.append('bin', new Blob([exportPacked(indexMap)], { type:'application/octet-stream' }), 'image.bin');
+        const thumb = await makeThumb();
+        if (thumb) fd.append('thumb', thumb, 'thumb.jpg');
+        const data = await serverPost(fd);
+        log(`Đã lưu lên khung (version ${data.version}). Khung sẽ đổi sang ảnh này trong khoảng 30 giây.`);
+      } catch (e) {
+        log('Lỗi lưu: ' + e.message);
+      } finally {
+        btn.disabled = false; btn.textContent = 'Lưu ảnh này lên khung';
+      }
+    }
+    document.getElementById('saveToServer').addEventListener('click', saveToServer);
+    document.getElementById('saveInterval').addEventListener('click', async () => {
+      const fd = serverForm('settings'); fd.append('interval', document.getElementById('interval').value);
+      try { const d = await serverPost(fd); log(`Đã đặt chu kỳ ${d.interval} giây.`); } catch (e) { log('Lỗi: ' + e.message); }
+    });
+    if (SERVER.needPassword) {
+      document.getElementById('pwRow').style.display = '';
+      try { document.getElementById('adminPw').value = localStorage.getItem(PW_KEY) || ''; } catch (e) {}
+    }
+    applyServerState(SERVER);
 
     /* ---------------- ESP32 Controls (firmware gốc NeoFrame AP mode) ---------------- */
     async function sendToESP32(){
