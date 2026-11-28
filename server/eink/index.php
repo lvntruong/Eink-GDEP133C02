@@ -139,6 +139,11 @@ $SERVER_STATE = [
       <input type="range" id="saturation" min="0" max="2.5" step="0.05" value="1.3">
       <output for="saturation"></output>
     </div>
+    <div class="slider-container">
+      <label for="warmFix" title="Màn không có màu hồng: môi/má hồng dễ bị dither thành chấm đỏ + xanh dương (nhìn ra tím). Tăng để giữ tông đỏ ấm. 0 = tắt.">Giảm tím môi/da</label>
+      <input type="range" id="warmFix" min="0" max="1" step="0.05" value="0.8">
+      <output for="warmFix"></output>
+    </div>
     <div class="button-group" style="justify-content:flex-start;">
       <button class="secondary" id="resetAdjust">Reset chỉnh ảnh</button>
     </div>
@@ -289,11 +294,19 @@ $SERVER_STATE = [
     }
 
     /* ---------------- Adjust ---------------- */
-    function adjustToFloat(src, brightness, contrast, saturation){
+    // Màn không có màu hồng: hồng ngả tím (đỏ trội, B > G) bị dither thành chấm đỏ + chấm
+    // xanh dương, mắt trộn lại thành tím. Với các màu đỏ-hồng (môi, má, da) kéo B về G để
+    // dither chỉ dùng đỏ + trắng. Lọc theo sắc độ nên tím/lavender thật (hoa, áo) giữ nguyên.
+    function adjustToFloat(src, brightness, contrast, saturation, warmFix){
       const d = src.data;
       const out = new Float32Array(W * H * 3);
       for (let i = 0, j = 0; i < d.length; i += 4, j += 3){
         let r = d[i], g = d[i+1], b = d[i+2];
+        if (warmFix && r >= b && b > g && r - g >= 12){
+          const t = (b - g) / (r - g);              // 0 = đỏ/cam … 1 = magenta
+          const w = Math.max(0, Math.min(1, (0.85 - t) / 0.4));
+          b -= (b - g) * warmFix * w;
+        }
         // saturation quanh độ sáng của pixel
         const lum = 0.299*r + 0.587*g + 0.114*b;
         r = lum + (r - lum) * saturation;
@@ -368,7 +381,8 @@ $SERVER_STATE = [
     function render(){
       if (!srcImageData) return;
       const t0 = performance.now();
-      const work = adjustToFloat(srcImageData, val('brightness'), val('contrast'), val('saturation'));
+      const work = adjustToFloat(srcImageData, val('brightness'), val('contrast'), val('saturation'),
+                                 val('warmFix'));
       indexMap = dither(work, document.getElementById('ditherType').value,
                         val('ditherStrength'), document.getElementById('serpentine').checked);
       drawIndexMap(indexMap);
@@ -467,7 +481,7 @@ $SERVER_STATE = [
     }
 
     /* ---------------- UI Wiring ---------------- */
-    const ADJUST_DEFAULTS = { brightness:10, contrast:1.15, saturation:1.3, ditherStrength:0.9 };
+    const ADJUST_DEFAULTS = { brightness:10, contrast:1.15, saturation:1.3, warmFix:0.8, ditherStrength:0.9 };
     function syncOutputs(){
       for (const id of Object.keys(ADJUST_DEFAULTS)){
         const el = document.getElementById(id);

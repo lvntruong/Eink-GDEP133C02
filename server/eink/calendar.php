@@ -214,48 +214,42 @@ function render_band(int $ts, ?array $weather, array $customSolar, array $custom
     $hol = holidays_for($d, $m, $y, $lunar, $customSolar, $customLunar);
     $isRed = $wd === 0 || $hol['off'];
 
-    // Column 1: big date
-    $c1 = 150;
-    draw_text($im, 150, $c1, 205, $isRed ? $red : $black, FONT_XBOLD, (string)$d, 'center');
-    $monthText = sprintf('THÁNG %d · %d', $m, $y);
-    $mw = text_width(22, FONT_BOLD, $monthText);
-    imagefilledrectangle($im, $c1 - intdiv($mw, 2) - 14, 238, $c1 + intdiv($mw, 2) + 14, 280, $isRed ? $red : $blue);
-    draw_text($im, 22, $c1, 268, $white, FONT_BOLD, $monthText, 'center');
-    imagefilledrectangle($im, 300, 40, 302, $H - 30, $black);
-
-    // Column 2: weekday, lunar, can-chi, events
-    $x2 = 330;
-    $col2W = 470;
-    // Time of this render (the panel only changes on the next refresh), big on the right
-    $time = date('H:i', $ts);
-    $timeW = text_width(64, FONT_XBOLD, $time);
-    draw_text($im, 64, $x2 + $col2W, 86, $black, FONT_XBOLD, $time, 'right');
+    // Column 1 (0..260): big date, weekday, month badge
+    $c1 = 130;
+    draw_text($im, fit_size(112, 80, FONT_XBOLD, (string)$d, 240), $c1, 166, $isRed ? $red : $black, FONT_XBOLD, (string)$d, 'center');
     $wdText = WEEKDAYS[$wd];
-    draw_text($im, fit_size(36, 26, FONT_BOLD, $wdText, $col2W - $timeW - 16), $x2, 80,
-              $wd === 0 ? $red : $blue, FONT_BOLD, $wdText);
+    draw_text($im, fit_size(32, 22, FONT_BOLD, $wdText, 240), $c1, 222, $wd === 0 ? $red : $blue, FONT_BOLD, $wdText, 'center');
+    $monthText = sprintf('THÁNG %d · %d', $m, $y);
+    $msize = fit_size(21, 16, FONT_BOLD, $monthText, 220);
+    $mw = text_width($msize, FONT_BOLD, $monthText);
+    imagefilledrectangle($im, $c1 - intdiv($mw, 2) - 12, 240, $c1 + intdiv($mw, 2) + 12, 282, $isRed ? $red : $blue);
+    draw_text($im, $msize, $c1, 270, $white, FONT_BOLD, $monthText, 'center');
+    imagefilledrectangle($im, 260, 40, 262, $H - 30, $black);
+
+    // Column 2 (285..813): big time, lunar date, can-chi, giờ hoàng đạo
+    $x2 = 285;
+    $col2W = 528;                                  // right edge 813, clear of the divider at 830
+    // Time of this render (the panel only changes on the next refresh)
+    $time = date('H:i', $ts);
+    draw_text($im, fit_size(124, 72, FONT_XBOLD, '00:00', $col2W), $x2 + intdiv($col2W, 2), 140, $black, FONT_XBOLD, $time, 'center');
 
     $ld = $lunar['day'];
     $lunarDay = $ld === 1 ? 'Mùng 1' : ($ld === 15 ? 'Rằm' : ($ld <= 10 ? "Mùng $ld" : (string)$ld));
     $lunarText = sprintf('Âm lịch: %s tháng %d%s', $lunarDay, $lunar['month'], $lunar['leap'] ? ' (nhuận)' : '');
-    $lsize = fit_size(30, 20, FONT_BOLD, $lunarText, $col2W - 16);
+    $lsize = fit_size(32, 22, FONT_BOLD, $lunarText, $col2W - 16);
     if ($ld === 1 || $ld === 15) {                                  // Mùng 1 / Rằm: yellow highlight
-        imagefilledrectangle($im, $x2 - 8, 109, $x2 + text_width($lsize, FONT_BOLD, $lunarText) + 8, 154, $yellow);
+        imagefilledrectangle($im, $x2 - 8, 160, $x2 + text_width($lsize, FONT_BOLD, $lunarText) + 8, 208, $yellow);
     }
-    draw_text($im, $lsize, $x2, 143, $red, FONT_BOLD, $lunarText);
+    draw_text($im, $lsize, $x2, 198, $red, FONT_BOLD, $lunarText);
 
     $canChi = sprintf('Năm %s · Tháng %s · Ngày %s', can_chi_year($lunar['year']),
                       can_chi_month($lunar['month'], $lunar['year']), can_chi_day($lunar['jd']));
-    draw_text($im, fit_size(20, 14, FONT_BOLD, $canChi, $col2W), $x2, 192, $black, FONT_BOLD, $canChi);
+    draw_text($im, fit_size(20, 14, FONT_BOLD, $canChi, $col2W), $x2, 240, $black, FONT_BOLD, $canChi);
 
     $gioRuns = [['Giờ hoàng đạo: ', $green], [implode(', ', gio_hoang_dao($lunar['jd'])), $black]];
     $gsize = 20;
     while ($gsize > 14 && runs_width($gsize, FONT_BOLD, $gioRuns) > $col2W) $gsize--;
-    draw_runs($im, $gsize, $x2, 236, FONT_BOLD, $gioRuns);
-
-    if ($hol['names']) {
-        $event = implode(' · ', $hol['names']);
-        draw_text($im, fit_size(24, 15, FONT_BOLD, $event, $col2W), $x2, 284, $red, FONT_BOLD, $event);
-    }
+    draw_runs($im, $gsize, $x2, 278, FONT_BOLD, $gioRuns);
     imagefilledrectangle($im, 830, 40, 832, $H - 30, $black);
 
     // Column 3: weather — now + 7-day forecast
